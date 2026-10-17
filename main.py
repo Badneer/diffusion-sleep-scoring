@@ -18,10 +18,10 @@ from src.visualize import plot_forward_evolution, plot_reverse_evolution, save_r
 
 def main():
     parser = argparse.ArgumentParser(description="Diffusion model tutorial")
-    parser.add_argument("--epochs", type=int, default=50)
-    parser.add_argument("--samples", type=int, default=10000)
-    parser.add_argument("--graph", type=int, choices=(0, 1, 2), default=2)
-    parser.add_argument("--steps", type=int, default=10)
+    parser.add_argument("-e", "--epochs", type=int, default=50)
+    parser.add_argument("-s", "--samples", type=int, default=10000)
+    parser.add_argument("-g", "--graph", type=int, choices=(0, 1, 2), default=2)
+    parser.add_argument("-st", "--steps", type=int, default=10)
     args = parser.parse_args()
     output_dir = Path("results")
     output_dir.mkdir(exist_ok=True)
@@ -38,13 +38,16 @@ def main():
     plot_forward_evolution(data, sde, output_dir / "forward_evolution.png")
 
     loader = DataLoader(ManifoldDataset(data), batch_size=128, shuffle=True)
+
     model = FullConnectedScoreModel()
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
     device = "cuda" if torch.cuda.is_available() else "cpu"
+
     model, losses = train_diffusion_model(
         model, sde, loader, optimizer, device=device,
-        n_epochs=args.epochs, print_every=10, train_score=False,
+        n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
+
     fig, ax = plt.subplots()
     ax.plot(losses)
     ax.set(xlabel="Training checkpoints", ylabel="Mean squared error")

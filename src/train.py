@@ -10,7 +10,7 @@ def train_diffusion_model(
         optimizer,
         device,
         n_epochs: int,
-        print_every: int,
+        print_every_batches: int,
         train_score: bool = False
     ):
     
@@ -52,8 +52,8 @@ def train_diffusion_model(
             # print statistics
             running_loss += loss.detach().item()
             
-            if (idx+1) % print_every == 0:
-                avg_loss = running_loss/print_every
+            if (idx+1) % print_every_batches == 0:
+                avg_loss = running_loss/print_every_batches
                 running_loss_list.append(avg_loss)
                 running_loss = 0.0
                 print(avg_loss)
