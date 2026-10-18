@@ -1,4 +1,3 @@
-```mermaid
 x_t = [x1, x2]       t
       │              │
       └──── concatenate ────┐
@@ -27,4 +26,3 @@ x_t = [x1, x2]       t
                             ↓
                   predicted score
                     [s1, s2]
-```

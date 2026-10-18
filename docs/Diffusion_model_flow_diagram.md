@@ -1,4 +1,9 @@
 ```mermaid
+---
+config:
+  theme: neutral
+  look: classic
+---
 flowchart TD
 
     A["Dataset: real clean samples x0 ~ p_data"]
