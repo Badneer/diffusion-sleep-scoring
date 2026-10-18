@@ -20,14 +20,15 @@ def main():
     parser = argparse.ArgumentParser(description="Diffusion model tutorial")
     parser.add_argument("-e", "--epochs", type=int, default=50)
     parser.add_argument("-s", "--samples", type=int, default=10000)
-    parser.add_argument("-g", "--graph", type=int, choices=(0, 1, 2), default=2)
+    parser.add_argument("-ex", "--experiment", type=int, choices=(0, 1, 2, 3), default=0, help="0: Parabola | 1: Double Parabola | 2: Square Parabola | 3: Sinusoidal signal")                      
     parser.add_argument("-st", "--steps", type=int, default=10)
+    parser.add_argument("-dd", "--datadim", type=int)
     args = parser.parse_args()
     output_dir = Path("results")
     output_dir.mkdir(exist_ok=True)
     torch.manual_seed(42)
 
-    data = make_manifold_data(args.samples, args.graph)
+    data = make_manifold_data(args.samples, args.experiment)
     fig, ax = plt.subplots()
     ax.scatter(data[::max(1, len(data)//100), 0], data[::max(1, len(data)//100), 1])
     ax.set(xlim=(-2, 2), ylim=(-2, 2), xlabel="x", ylabel="y")
@@ -39,7 +40,7 @@ def main():
 
     loader = DataLoader(ManifoldDataset(data), batch_size=128, shuffle=True)
 
-    model = FullConnectedScoreModel()
+    model = FullConnectedScoreModel(data_dim=args.datadim)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
