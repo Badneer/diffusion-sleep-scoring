@@ -18,7 +18,7 @@ class FullConnectedScoreModel(nn.Module):
             self.hidden_layers.append(nn.Sequential(layer, batch_norm))
 
         # Output layer
-        self.output_layer = nn.Linear(hidden_dim, data_dim)  # Assuming output is a single value
+        self.output_layer = nn.Linear(hidden_dim, data_dim)
 
     def forward(self, x, t):
         x_conc_t = torch.concat([x,t.unsqueeze(1)],axis=1)

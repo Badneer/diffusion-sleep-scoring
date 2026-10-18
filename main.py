@@ -60,7 +60,7 @@ def main():
         plt.savefig(output_dir / f"score_t_{time:.2f}.png")
         plt.close()
 
-    x_start = torch.randn(min(128, len(data)), 2)
+    x_start = torch.randn(next(iter(loader)).shape)
     trajectory, time_grid = run_backwards(model, sde, x_start, device=device,
                                           train_score=False, n_steps=args.steps,
                                           plot_evolution=False)
