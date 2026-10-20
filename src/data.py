@@ -26,7 +26,7 @@ def make_sine_wave_data(n_samples=1000, signal_length=64, frequency=3):
     return data
 
 
-def make_manifold_data(n_samples=10000, experiment_selector=2):
+def make_experiment_data(n_samples=10000, experiment_selector=2):
     """Original tutorial datasets: parabola, two parabolas, or noisy square."""
     if experiment_selector == 0:
         x = torch.rand(n_samples)

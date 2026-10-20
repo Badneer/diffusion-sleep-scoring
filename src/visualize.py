@@ -6,17 +6,29 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 import torch
 
 
-def plot_forward_evolution(data, sde, output_path, n_times=8):
+def plot_forward_evolution(data, sde, output_path, n_times=8, experiment=2):
     """Show samples as noise increases, matching notebook cell 10."""
     times = torch.linspace(0, sde.T_max, n_times) ** 2
-    original = data[::10]
+    if experiment == 3:
+        original = data[:1]
+    else:
+        original = data[::10]
     fig, axes = plt.subplots(2, math.ceil(n_times / 2), figsize=(16, 8))
     for ax, t in zip(axes.flat, times):
         t_vec = t.repeat(len(original))
         noised, _, _ = sde.run_forward(original, t_vec)
-        ax.scatter(noised[:, 0], noised[:, 1], s=4, alpha=0.5)
-        ax.set(xlim=(-1.5, 1.5), ylim=(-1.5, 1.5), title=f"t = {t:.2f}")
-        ax.set_aspect("equal")
+        if experiment in (0, 1, 2):
+            ax.scatter(noised[:, 0], noised[:, 1], s=4, alpha=0.5)
+            ax.set(xlim=(-1.5, 1.5), ylim=(-1.5, 1.5), title=f"t = {t:.2f}")
+            ax.set_aspect("equal")
+        elif experiment == 3:
+            ax.plot(noised[0])
+            ax.set(
+                xlabel="Sample index",
+                ylabel="Amplitude",
+                title=f"t = {t:.2f}",
+            )
+            ax.set_ylim(-3, 3)
     fig.tight_layout()
     fig.savefig(output_path, dpi=140)
     plt.close(fig)

@@ -51,10 +51,17 @@ def train_diffusion_model(
 
             # print statistics
             running_loss += loss.detach().item()
-            
-            if (idx+1) % print_every_batches == 0:
+
+            # Archive the running loss every print_every_batches
+            '''if (idx+1) % print_every_batches == 0:
                 avg_loss = running_loss/print_every_batches
                 running_loss_list.append(avg_loss)
                 running_loss = 0.0
-                print(avg_loss)
+                print(avg_loss)'''
+
+        avg_epoch_loss = running_loss/len(dataloader)
+        print(f"Epoch {epoch} average loss: {avg_epoch_loss}")
+
+        running_loss_list.append(avg_epoch_loss)
+
     return model,running_loss_list
