@@ -20,14 +20,21 @@ def main():
     parser = argparse.ArgumentParser(description="Diffusion model tutorial")
     parser.add_argument("-e", "--epochs", type=int, default=50)
     parser.add_argument("-s", "--samples", type=int, default=10000)
-    parser.add_argument("-ex", "--experiment", type=int, choices=(0, 1, 2, 3), default=0, help="0: Parabola | 1: Double Parabola | 2: Square Parabola | 3: Sinusoidal signal")                      
+    parser.add_argument("-n", "--noisy", action="store_true", default=False, help="Add noise to the data")
+    parser.add_argument(
+        "-ex", "--experiment", "-experiment", type=int,
+        choices=(0, 1, 2, 3, 4, 5, 6), default=0,
+        help=("0: Parabola | 1: Double Parabola | 2: Square Parabola | "
+              "3: Sinusoidal signal | 4: Triangular signal | "
+              "5: Square signal | 6: Mixed signals"),
+    )
     parser.add_argument("-st", "--steps", type=int, default=10)
     args = parser.parse_args()
     output_dir = Path("results")
     output_dir.mkdir(exist_ok=True)
     torch.manual_seed(42)
 
-    data = make_experiment_data(args.samples, args.experiment)
+    data = make_experiment_data(args.samples, args.experiment, args.noisy)
 
     fig, ax = plt.subplots()
 
@@ -36,22 +43,24 @@ def main():
         ax.scatter(data[::max(1, len(data)//100), 0], data[::max(1, len(data)//100), 1])
         ax.set(xlim=(-2, 2), ylim=(-2, 2), xlabel="x", ylabel="y")
 
-    elif args.experiment == 3:
+    elif args.experiment in (3, 4, 5, 6):
         # Plot the first five waveforms
         for i in range(5):
             ax.plot(data[i])
         ax.set(
             xlabel="Sample index",
             ylabel="Amplitude",
-            title="Five sine waves with random phases"
+            title="Five example waveforms"
         )
 
     fig.savefig(output_dir / "data.png")
     plt.close(fig)
 
     
-
-    sde = VPSDE(T_max=1, beta_min=0.01, beta_max=2.0)
+    if args.experiment in (0, 1, 2):
+        sde = VPSDE(T_max=1, beta_min=0.01, beta_max=2.0)
+    elif args.experiment in (3, 4, 5, 6):
+        sde = VPSDE(T_max=1, beta_min=0.01, beta_max=20.0)
     plot_forward_evolution(data, sde, output_dir / "forward_evolution.png", experiment=args.experiment)
 
     loader = DataLoader(ManifoldDataset(data), batch_size=128, shuffle=True)
@@ -89,7 +98,7 @@ def main():
         ax.scatter(trajectory[-1, :, 0], trajectory[-1, :, 1], s=10)
         ax.set(xlim=(-2, 2), ylim=(-2, 2), title="Reverse diffusion samples")
 
-    elif args.experiment == 3:
+    elif args.experiment in (3, 4, 5, 6):
         for i in range(5):
             ax.plot(trajectory[-1, i])
 

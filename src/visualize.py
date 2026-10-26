@@ -9,7 +9,7 @@ import torch
 def plot_forward_evolution(data, sde, output_path, n_times=8, experiment=2):
     """Show samples as noise increases, matching notebook cell 10."""
     times = torch.linspace(0, sde.T_max, n_times) ** 2
-    if experiment == 3:
+    if experiment in (3, 4, 5, 6):
         original = data[:1]
     else:
         original = data[::10]
@@ -21,7 +21,7 @@ def plot_forward_evolution(data, sde, output_path, n_times=8, experiment=2):
             ax.scatter(noised[:, 0], noised[:, 1], s=4, alpha=0.5)
             ax.set(xlim=(-1.5, 1.5), ylim=(-1.5, 1.5), title=f"t = {t:.2f}")
             ax.set_aspect("equal")
-        elif experiment == 3:
+        elif experiment in (3, 4, 5, 6):
             ax.plot(noised[0])
             ax.set(
                 xlabel="Sample index",

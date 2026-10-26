@@ -63,7 +63,14 @@ def run_backwards(model: torch.nn.Module, sde: ItoSDE, x_start: Tensor, device, 
         #Compute next step:
         change = (correction_term - determ_drift) + random_drift_sample
         next_step = x + change
-        
+
+        #print every 50 steps:
+        if (idx + 1) % 50 == 0  or idx == n_steps - 1:
+            print(f"Step {idx}/{n_steps}: max change={change.abs().max().item():.4f}, max next step={next_step.abs().max().item():.4f}")
+            print(f"Mean deterministic change: {(x * (correction_term - determ_drift)).mean().item()}")
+            mean_energy = next_step.square().mean().item()
+            print(f"Mean energy: {mean_energy:.4f}")
+
         #Save step:
         x_traj.append(next_step)
 
