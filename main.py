@@ -6,6 +6,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import torch
 from torch.utils.data import DataLoader
+from datetime import datetime
+import numpy as np
+import json
 
 from src.data import ManifoldDataset, make_experiment_data
 from src.sde import VPSDE
@@ -30,7 +33,11 @@ def main():
     )
     parser.add_argument("-st", "--steps", type=int, default=10)
     args = parser.parse_args()
-    output_dir = Path("results")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if args.noisy:
+        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_noisy_{timestamp}"
+    else:
+        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_{timestamp}"
     output_dir.mkdir(exist_ok=True)
     torch.manual_seed(42)
 
@@ -74,6 +81,16 @@ def main():
         n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
 
+    config = vars(args)
+
+    run_name = output_dir.name
+
+    torch.save(model.state_dict(), output_dir / f"model_{run_name}.pt")
+    np.save(output_dir / f"losses_{run_name}.npy", losses)
+
+    with open(output_dir / f"config_{run_name}.json", "w") as f:
+        json.dump(config, f, indent=4)
+
     fig, ax = plt.subplots()
     ax.plot(losses)
     ax.set(xlabel="Epochs", ylabel="Mean squared error")
@@ -112,7 +129,8 @@ def main():
     if args.experiment in (0, 1, 2):
         plot_reverse_evolution(trajectory, output_dir / "reverse_evolution.png")
         save_reverse_animation(trajectory, data, output_dir / "diffusion_model_sampling.gif")
-        print(f"Finished: generated {len(trajectory[-1])} samples in {output_dir}/")
+    
+    print(f"Finished: generated {len(trajectory[-1])} samples in {output_dir}/")
 
 
 if __name__ == "__main__":
