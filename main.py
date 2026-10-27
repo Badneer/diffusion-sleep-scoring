@@ -7,6 +7,7 @@ import matplotlib.pyplot as plt
 import torch
 from torch.utils.data import DataLoader
 from datetime import datetime
+from time import perf_counter
 import numpy as np
 import json
 
@@ -78,12 +79,40 @@ def main():
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
+    if device == "cuda":
+        torch.cuda.synchronize()
+    training_start = perf_counter()
     model, losses = train_diffusion_model(
         model, sde, loader, optimizer, device=device,
         n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
+    if device == "cuda":
+        torch.cuda.synchronize()
+    training_total_seconds = perf_counter() - training_start
 
-    config = {**vars(args), "dataset": dataset_metadata}
+    training_device = next(model.parameters()).device
+    config = {
+        **vars(args),
+        "dataset": dataset_metadata,
+        "model": {
+            "class": type(model).__name__,
+            "data_dim": model.output_layer.out_features,
+            "hidden_dim": model.input_layer.out_features,
+            "n_hidden_layers": len(model.hidden_layers),
+            "total_parameters": sum(p.numel() for p in model.parameters()),
+            "trainable_parameters": sum(
+                p.numel() for p in model.parameters() if p.requires_grad
+            ),
+        },
+        "training": {
+            "device": str(training_device),
+            "device_name": (
+                torch.cuda.get_device_name(training_device)
+                if training_device.type == "cuda" else "CPU"
+            ),
+            "total_time_seconds": training_total_seconds,
+        },
+    }
 
     
 
