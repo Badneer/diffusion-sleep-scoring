@@ -26,6 +26,37 @@ python main.py --epochs 1 --samples 256 --steps 3
 
 Saved figures and the GIF go to `results/` (ignored by Git). The original architecture notes are in `docs/`.
 
+## Forward mean verification (no training)
+
+Verify the conditional mean of one fixed sample, `data[0]`, using the existing
+VPSDE with `beta_min=0.01`, `beta_max=20`, and `T=1`:
+
+```bash
+python -m utils.verify_forward_mean
+python -m utils.verify_forward_mean --experiment 4 --samples 200 --signal-length 128 --repetitions 5000
+python -m utils.verify_forward_mean --experiment 0 --samples 500 --repetitions 1000
+```
+
+Run these commands from the repository root so the script can import `src`.
+Direct execution also works: `python utils/verify_forward_mean.py --experiment 3 --samples 1000 --repetitions 1000`.
+
+`--experiment` selects 0: parabola, 1: double parabola, 2: square boundary,
+3: sine (default), 4: triangular, 5: square, or 6: mixed waveforms.
+`--samples` controls dataset size (default 1000; per waveform type for mixed data).
+`--signal-length` controls waveform length (default 64; ignored for 2D data).
+`--repetitions` controls independent diffusion realizations of the **same** sample
+(default 1000), independently of dataset size. `--noisy` adds data noise;
+`--seed` sets the random seed (default 42). Execution uses the CPU.
+
+Each run saves `conditional_mean.png` (three curves at t=0.5) and
+`mean_convergence.png` (101 times from 0 to 1) under
+`results/forward_mean_ex_<id>_<timestamp>/`. Signal strength is the normalized
+projection `dot(empirical_mean, x0) / dot(x0, x0)`, rather than a spatial average.
+The theoretical coefficients are approximately 0.285968 at t=0.5 and 0.006721
+at t=1. Finite-sample estimates fluctuate around the theoretical curve and can
+cross zero; this is more visible for 2D samples. Zero-energy samples are rejected
+because their normalized projection is undefined.
+
 ## Generated outputs
 
 - `data.png`: original dataset
