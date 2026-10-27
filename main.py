@@ -41,7 +41,9 @@ def main():
     output_dir.mkdir(exist_ok=True)
     torch.manual_seed(42)
 
-    data = make_experiment_data(args.samples, args.experiment, args.noisy)
+    data, dataset_metadata = make_experiment_data(
+        args.samples, args.experiment, args.noisy, return_metadata=True,
+    )
 
     fig, ax = plt.subplots()
 
@@ -81,7 +83,9 @@ def main():
         n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
 
-    config = vars(args)
+    config = {**vars(args), "dataset": dataset_metadata}
+
+    
 
     run_name = output_dir.name
 

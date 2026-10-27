@@ -1,6 +1,13 @@
 import torch
 from torch.utils.data import Dataset
 
+SIGNAL_LENGTH = 64
+SIGNAL_FREQUENCY = 3
+SIGNAL_AMPLITUDE = 1
+DATA_NOISE_STD = 0.05
+SQUARE_NOISE_STD = 0.1
+DOUBLE_PARABOLA_SHIFT = -1.5
+
 class ManifoldDataset(Dataset):
     def __init__(self, data: torch.Tensor):
         self.data = data
@@ -25,7 +32,7 @@ def make_sine_wave_data(n_samples=1000, signal_length=64, frequency=3, noisy=Tru
     data = torch.sin(2 * torch.pi * frequency * sin_grid + phase)
 
     if noisy:
-        data += 0.05 * torch.randn_like(data)
+        data += DATA_NOISE_STD * torch.randn_like(data)
 
     return data
 
@@ -35,7 +42,7 @@ def make_triangular_wave_data(n_samples=1000, signal_length=64, frequency=3, noi
     cycles = frequency * t.unsqueeze(0) + phase
     data = 4 * torch.abs(cycles - torch.floor(cycles + 0.5)) - 1
     if noisy:
-        data += 0.05 * torch.randn_like(data)
+        data += DATA_NOISE_STD * torch.randn_like(data)
     return data
 
 def make_square_wave_data(n_samples=1000, signal_length=64, frequency=3, noisy=True):
@@ -44,7 +51,7 @@ def make_square_wave_data(n_samples=1000, signal_length=64, frequency=3, noisy=T
     wave = torch.sin(2 * torch.pi * frequency * t.unsqueeze(0) + phase)
     data = torch.where(wave >= 0, 1.0, -1.0)
     if noisy:
-        data += 0.05 * torch.randn_like(data)
+        data += DATA_NOISE_STD * torch.randn_like(data)
     return data
 
 def make_mixed_wave_data(n_samples=1000, signal_length=64, frequency=3, noisy=True):
@@ -57,22 +64,31 @@ def make_mixed_wave_data(n_samples=1000, signal_length=64, frequency=3, noisy=Tr
     mixed_data = mixed_data[torch.randperm(mixed_data.size(0))]
     return mixed_data
 
-def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True):
-    """Original tutorial datasets: parabola, two parabolas, or noisy square."""
+def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
+                         *, return_metadata=False):
+    """Generate data, optionally returning (data, JSON-compatible metadata).
+
+    The caller controls the random seed; metadata records the current Torch seed.
+    """
     if experiment_selector == 0:
         x = torch.rand(n_samples)
         y = manifold_func(x)
         data = torch.stack([x, y], dim=1)
+        # Add noise if specified
+        if noisy:
+            data += DATA_NOISE_STD * torch.randn_like(data)
     elif experiment_selector == 1:
         u = torch.rand(n_samples)
         shift = torch.zeros(n_samples)
-        shift[:n_samples // 2] = -1.5
+        shift[:n_samples // 2] = DOUBLE_PARABOLA_SHIFT
         data = torch.stack([u + shift, manifold_func(u)], dim=1)
+        if noisy:
+            data += DATA_NOISE_STD * torch.randn_like(data)
     elif experiment_selector == 2:
         x = 2 * torch.rand(n_samples) - 1
         y = 2 * torch.rand(n_samples) - 1
         side = torch.randint(0, 4, (n_samples,))
-        noise = 0.1 * torch.randn(n_samples, 2)
+        noise = SQUARE_NOISE_STD * torch.randn(n_samples, 2)
         x[side == 0] = -1
         x[side == 1] = 1
         y[side == 2] = -1
@@ -81,13 +97,57 @@ def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True):
         if noisy:
             data += noise
     elif experiment_selector == 3:
-        data = make_sine_wave_data(n_samples=n_samples, signal_length=64, frequency=3,noisy=noisy)
+        data = make_sine_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, frequency=SIGNAL_FREQUENCY, noisy=noisy)
     elif experiment_selector == 4:
-        data = make_triangular_wave_data(n_samples=n_samples, signal_length=64, frequency=3, noisy=noisy)
+        data = make_triangular_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, frequency=SIGNAL_FREQUENCY, noisy=noisy)
     elif experiment_selector == 5:
-        data = make_square_wave_data(n_samples=n_samples, signal_length=64, frequency=3, noisy=noisy)
+        data = make_square_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, frequency=SIGNAL_FREQUENCY, noisy=noisy)
     elif experiment_selector == 6:
-        data = make_mixed_wave_data(n_samples=n_samples, signal_length=64, frequency=3, noisy=noisy)
+        data = make_mixed_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, frequency=SIGNAL_FREQUENCY, noisy=noisy)
     else:
         raise ValueError('Invalid experiment_selector value')
-    return data
+    if not return_metadata:
+        return data
+
+    names = ("parabola", "double_parabola", "square_boundary",
+             "sine", "triangular", "square", "mixed_signals")
+    noise_std = (SQUARE_NOISE_STD if experiment_selector == 2 else DATA_NOISE_STD) if noisy else 0.0
+    noise = {"applied": bool(noisy), "distribution": "gaussian",
+             "mean": 0.0, "std": noise_std}
+    metadata = {
+        "category": "geometry" if experiment_selector < 3 else "signal",
+        "type": names[experiment_selector],
+        "requested_samples": n_samples,
+        "actual_samples": len(data),
+        "shape": list(data.shape),
+        "data_dim": data.shape[1],
+        "seed": torch.initial_seed(),
+        "noise": noise,
+    }
+    if experiment_selector in (0, 1):
+        metadata.update(equation="y = u**2", sampling_distribution="uniform",
+                        sampling_range=[0.0, 1.0], sampling_upper_bound_exclusive=True)
+        metadata["components"] = [
+            {"x_shift": 0.0, "samples": n_samples}
+        ] if experiment_selector == 0 else [
+            {"x_shift": DOUBLE_PARABOLA_SHIFT, "samples": n_samples // 2},
+            {"x_shift": 0.0, "samples": n_samples - n_samples // 2},
+        ]
+        metadata["coordinate_mapping"] = "x = u + x_shift; y = u**2"
+    elif experiment_selector == 2:
+        metadata.update(bounds=[-1.0, 1.0], side_selection="uniform",
+                        sides=["left", "right", "bottom", "top"],
+                        along_side_distribution="uniform")
+    else:
+        signal_types = ("sine", "triangular", "square") if experiment_selector == 6 else (names[experiment_selector],)
+        metadata["signals"] = [
+            {"type": signal_type, "samples": n_samples,
+             "frequency": SIGNAL_FREQUENCY, "frequency_unit": "cycles_per_waveform",
+             "amplitude": SIGNAL_AMPLITUDE, "signal_length": SIGNAL_LENGTH,
+             "phase": {"distribution": "uniform", "range": [0.0, 1.0],
+                       "unit": "cycles", "upper_bound_exclusive": True},
+             "noise": dict(noise)}
+            for signal_type in signal_types
+        ]
+        metadata["shuffled"] = experiment_selector == 6
+    return data, metadata
