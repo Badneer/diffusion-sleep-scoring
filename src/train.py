@@ -11,18 +11,29 @@ def train_diffusion_model(
         device,
         n_epochs: int,
         print_every_batches: int,
-        train_score: bool = False
+        train_score: bool = False,
+        *,
+        val_dataloader: DataLoader,
+        checkpoint_path
     ):
     
-    model.train()
+    if n_epochs <= 0:
+        raise ValueError("n_epochs must be positive")
+    if len(dataloader) == 0 or len(val_dataloader) == 0:
+        raise ValueError("Training and validation loaders must be nonempty")
     model = model.to(device)
     loss_function = nn.MSELoss(reduction='mean')
-    running_loss_list = []
+    train_losses = []
+    val_losses = []
+    best_val_loss = float('inf')
     
     for epoch in range(n_epochs):
-        print(f"Epoch: {epoch}")
+        model.train()
         running_loss = 0.0
-        for idx, x_inp in enumerate(dataloader):
+        train_samples = 0
+        for x_inp in dataloader:
+            if len(x_inp) == 1:
+                raise ValueError("A singleton training batch cannot be processed by BatchNorm")
             
             #Zero gradients:
             optimizer.zero_grad()
@@ -49,19 +60,29 @@ def train_diffusion_model(
             loss.backward()
             optimizer.step()
 
-            # print statistics
-            running_loss += loss.detach().item()
+            running_loss += loss.detach().item() * len(x_inp)
+            train_samples += len(x_inp)
 
-            # Archive the running loss every print_every_batches
-            '''if (idx+1) % print_every_batches == 0:
-                avg_loss = running_loss/print_every_batches
-                running_loss_list.append(avg_loss)
-                running_loss = 0.0
-                print(avg_loss)'''
+        train_losses.append(running_loss / train_samples)
 
-        avg_epoch_loss = running_loss/len(dataloader)
-        print(f"Epoch {epoch} average loss: {avg_epoch_loss}")
+        model.eval()
+        validation_loss = 0.0
+        val_samples = 0
+        with torch.no_grad():
+            for x_inp in val_dataloader:
+                X_t, noise, score, time = sde.run_forward_random_times(x_inp)
+                model_pred = model(X_t.to(device), time.to(device))
+                target = score if train_score else noise
+                loss = loss_function(target.to(device), model_pred)
+                validation_loss += loss.item() * len(x_inp)
+                val_samples += len(x_inp)
 
-        running_loss_list.append(avg_epoch_loss)
+        avg_val_loss = validation_loss / val_samples
+        val_losses.append(avg_val_loss)
+        print(f"Epoch {epoch + 1}: training MSE = {train_losses[-1]:.6f}, "
+              f"validation MSE = {avg_val_loss:.6f}")
+        if avg_val_loss < best_val_loss:
+            best_val_loss = avg_val_loss
+            torch.save(model.state_dict(), checkpoint_path)
 
-    return model,running_loss_list
+    return model, train_losses, val_losses

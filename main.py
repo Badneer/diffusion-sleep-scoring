@@ -6,10 +6,12 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import torch
 from torch.utils.data import DataLoader
+from torch.utils.data import random_split
 from datetime import datetime
 from time import perf_counter
 import numpy as np
 import json
+
 
 from src.data import ManifoldDataset, make_experiment_data
 from src.sde import VPSDE
@@ -34,6 +36,8 @@ def main():
     )
     parser.add_argument("-st", "--steps", type=int, default=10)
     args = parser.parse_args()
+    if args.epochs <= 0:
+        parser.error("--epochs must be positive")
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     if args.noisy:
         output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_noisy_{timestamp}"
@@ -45,6 +49,19 @@ def main():
     data, dataset_metadata = make_experiment_data(
         args.samples, args.experiment, args.noisy, return_metadata=True,
     )
+
+    dataset = ManifoldDataset(data)
+    train_size = int(0.8 * len(dataset))
+    val_size = len(dataset) - train_size
+    if train_size == 0 or val_size == 0:
+        parser.error("The dataset must be large enough for nonempty training and validation splits")
+    if train_size % 128 == 1:
+        parser.error("The training split would contain a singleton batch, which BatchNorm cannot process; choose a different --samples value")
+    train_data, val_data = random_split(
+        dataset, [train_size, val_size], generator=torch.Generator().manual_seed(42),
+    )
+    train_loader = DataLoader(train_data, batch_size=128, shuffle=True)
+    val_loader = DataLoader(val_data, batch_size=128, shuffle=False)
 
     fig, ax = plt.subplots()
 
@@ -73,7 +90,8 @@ def main():
         sde = VPSDE(T_max=1, beta_min=0.01, beta_max=20.0)
     plot_forward_evolution(data, sde, output_dir / "forward_evolution.png", experiment=args.experiment)
 
-    loader = DataLoader(ManifoldDataset(data), batch_size=128, shuffle=True)
+    run_name = output_dir.name
+    checkpoint_path = output_dir / f"model_{run_name}.pt"
 
     model = FullConnectedScoreModel(data_dim=data.shape[1])
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
@@ -82,13 +100,19 @@ def main():
     if device == "cuda":
         torch.cuda.synchronize()
     training_start = perf_counter()
-    model, losses = train_diffusion_model(
-        model, sde, loader, optimizer, device=device,
+    model, losses, val_losses = train_diffusion_model(
+        model, sde, train_loader, optimizer, device=device,
+        val_dataloader=val_loader, checkpoint_path=checkpoint_path,
         n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
     if device == "cuda":
         torch.cuda.synchronize()
     training_total_seconds = perf_counter() - training_start
+    best_epoch = int(np.argmin(val_losses)) + 1
+    best_val_loss = val_losses[best_epoch - 1]
+    print(f"Best validation MSE: {best_val_loss:.6f} at epoch {best_epoch}")
+    model.load_state_dict(torch.load(checkpoint_path, map_location=device, weights_only=True))
+    model.eval()
 
     training_device = next(model.parameters()).device
     config = {
@@ -111,22 +135,30 @@ def main():
                 if training_device.type == "cuda" else "CPU"
             ),
             "total_time_seconds": training_total_seconds,
+            "split_seed": 42,
+            "train_samples": train_size,
+            "validation_samples": val_size,
+            "best_epoch": best_epoch,
+            "best_validation_loss": best_val_loss,
         },
     }
 
     
 
-    run_name = output_dir.name
-
-    torch.save(model.state_dict(), output_dir / f"model_{run_name}.pt")
     np.save(output_dir / f"losses_{run_name}.npy", losses)
+    np.save(output_dir / f"validation_losses_{run_name}.npy", val_losses)
 
     with open(output_dir / f"config_{run_name}.json", "w") as f:
         json.dump(config, f, indent=4)
 
     fig, ax = plt.subplots()
-    ax.plot(losses)
+    epochs = np.arange(1, args.epochs + 1)
+    ax.plot(epochs, losses, label="Training")
+    ax.plot(epochs, val_losses, label="Validation")
+    ax.scatter(best_epoch, best_val_loss, marker="*", s=100,
+               label=f"Best validation (epoch {best_epoch})", zorder=3)
     ax.set(xlabel="Epochs", ylabel="Mean squared error")
+    ax.legend()
     fig.savefig(output_dir / "training_loss.png")
     plt.close(fig)
 
@@ -137,7 +169,7 @@ def main():
             plt.savefig(output_dir / f"score_t_{time:.2f}.png")
             plt.close()
 
-    x_start = torch.randn(next(iter(loader)).shape)
+    x_start = torch.randn(next(iter(train_loader)).shape)
     trajectory, time_grid = run_backwards(model, sde, x_start, device=device,
                                           train_score=False, n_steps=args.steps,
                                           plot_evolution=False)
