@@ -59,6 +59,18 @@ because their normalized projection is undefined.
 
 ## Generated outputs
 
+Generate new samples from a saved experiment without retraining:
+
+```bash
+python utils/generate_samples.py -gen "results/<experiment-folder>" --samples 12 --steps 500 --seed 123
+```
+
+`--generate` is an alias for `-gen`; `--n_samples` is an alias for `--samples`.
+Defaults are 5 samples, seed 42, and the step count saved in the experiment config.
+The image includes every requested sample and is saved in the same experiment
+folder as `generated_samples_st{steps}_seed{seed}.png`. Reusing the same steps and
+seed overwrites that image, even if the sample count changes.
+
 - `data.png`: original dataset
 - `forward_evolution.png`: eight forward diffusion times
 - `training_loss.png`: loss checkpoints
