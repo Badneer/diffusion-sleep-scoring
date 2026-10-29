@@ -138,6 +138,13 @@ def main():
             "split_seed": 42,
             "train_samples": train_size,
             "validation_samples": val_size,
+            "loss_evaluation": {
+                "model_mode": "eval",
+                "timing": "end_of_epoch",
+                "metric": "mean_squared_error",
+                "target": "noise",
+                "diffusion_sampling": "fresh_random_times_and_noise_per_pass",
+            },
             "best_epoch": best_epoch,
             "best_validation_loss": best_val_loss,
         },
@@ -153,8 +160,8 @@ def main():
 
     fig, ax = plt.subplots()
     epochs = np.arange(1, args.epochs + 1)
-    ax.plot(epochs, losses, label="Training")
-    ax.plot(epochs, val_losses, label="Validation")
+    ax.plot(epochs, losses, label="Training (eval)")
+    ax.plot(epochs, val_losses, label="Validation (eval)")
     ax.scatter(best_epoch, best_val_loss, marker="*", s=100,
                label=f"Best validation (epoch {best_epoch})", zorder=3)
     ax.set(xlabel="Epochs", ylabel="Mean squared error")

@@ -26,6 +26,13 @@ python main.py --epochs 1 --samples 256 --steps 3
 
 Saved figures and the GIF go to `results/` (ignored by Git). The original architecture notes are in `docs/`.
 
+Both training and validation MSE curves are measured after each epoch using the
+same final weights, `model.eval()`, and `torch.no_grad()`. Each split uses the same
+sample-weighted mean MSE and fresh random diffusion times and Gaussian noise.
+Optimization itself still runs in `model.train()`; its batch losses are not the
+plotted training curve. Older runs recorded training losses during optimization,
+so their training curves use a different measurement procedure.
+
 ## Forward mean verification (no training)
 
 Verify the conditional mean of one fixed sample, `data[0]`, using the existing

@@ -3,6 +3,22 @@ from torch import nn
 from torch.utils.data import DataLoader
 from .sde import ItoSDE
 
+def _evaluate_loss(model, sde, dataloader, loss_function, device, train_score):
+    """Measure either split with fixed weights and BatchNorm running statistics."""
+    model.eval()
+    total_loss = 0.0
+    samples = 0
+    with torch.no_grad():
+        for x_inp in dataloader:
+            X_t, noise, score, time = sde.run_forward_random_times(x_inp)
+            model_pred = model(X_t.to(device), time.to(device))
+            target = score if train_score else noise
+            loss = loss_function(target.to(device), model_pred)
+            total_loss += loss.item() * len(x_inp)
+            samples += len(x_inp)
+    return total_loss / samples
+
+
 def train_diffusion_model(
         model,
         sde: ItoSDE,
@@ -29,8 +45,6 @@ def train_diffusion_model(
     
     for epoch in range(n_epochs):
         model.train()
-        running_loss = 0.0
-        train_samples = 0
         for x_inp in dataloader:
             if len(x_inp) == 1:
                 raise ValueError("A singleton training batch cannot be processed by BatchNorm")
@@ -60,24 +74,13 @@ def train_diffusion_model(
             loss.backward()
             optimizer.step()
 
-            running_loss += loss.detach().item() * len(x_inp)
-            train_samples += len(x_inp)
-
-        train_losses.append(running_loss / train_samples)
-
-        model.eval()
-        validation_loss = 0.0
-        val_samples = 0
-        with torch.no_grad():
-            for x_inp in val_dataloader:
-                X_t, noise, score, time = sde.run_forward_random_times(x_inp)
-                model_pred = model(X_t.to(device), time.to(device))
-                target = score if train_score else noise
-                loss = loss_function(target.to(device), model_pred)
-                validation_loss += loss.item() * len(x_inp)
-                val_samples += len(x_inp)
-
-        avg_val_loss = validation_loss / val_samples
+        # Both curves evaluate the same end-of-epoch model in the same mode.
+        train_losses.append(_evaluate_loss(
+            model, sde, dataloader, loss_function, device, train_score,
+        ))
+        avg_val_loss = _evaluate_loss(
+            model, sde, val_dataloader, loss_function, device, train_score,
+        )
         val_losses.append(avg_val_loss)
         print(f"Epoch {epoch + 1}: training MSE = {train_losses[-1]:.6f}, "
               f"validation MSE = {avg_val_loss:.6f}")
