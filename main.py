@@ -36,6 +36,8 @@ def main():
               "5: Square signal | 6: Mixed signals"),
     )
     parser.add_argument("-st", "--steps", type=int, default=10)
+    parser.add_argument("--evaluation-seed", type=int, default=12345,
+                        help="Seed for fixed training evaluation; validation uses seed + 1")
     args = parser.parse_args()
     if args.epochs <= 0:
         parser.error("--epochs must be positive")
@@ -96,6 +98,7 @@ def main():
 
     run_name = output_dir.name
     checkpoint_path = output_dir / f"model_{run_name}.pt"
+    evaluation_path = output_dir / f"evaluation_{run_name}.pt"
 
     model = FullConnectedScoreModel(data_dim=data.shape[1])
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
@@ -107,6 +110,7 @@ def main():
     model, losses, val_losses = train_diffusion_model(
         model, sde, train_loader, optimizer, device=device,
         val_dataloader=val_loader, checkpoint_path=checkpoint_path,
+        evaluation_seed=args.evaluation_seed, evaluation_path=evaluation_path,
         n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
     if device == "cuda":
@@ -147,7 +151,11 @@ def main():
                 "timing": "end_of_epoch",
                 "metric": "mean_squared_error",
                 "target": "noise",
-                "diffusion_sampling": "fresh_random_times_and_noise_per_pass",
+                "diffusion_sampling": "fixed_random_times_and_noise_per_sample",
+                "training_seed": args.evaluation_seed,
+                "validation_seed": args.evaluation_seed + 1,
+                "data_file": evaluation_path.name,
+                "sample_order": "split_dataset_order",
             },
             "best_epoch": best_epoch,
             "best_validation_loss": best_val_loss,

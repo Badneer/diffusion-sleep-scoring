@@ -26,9 +26,9 @@ class ItoSDE(ABC):
         """Conditional standard deviation. Square root of self.cond_var."""
         return torch.sqrt(self.cond_var(X_0=X_0,t=t))
                    
-    def sample_random_times(self, length: int):
+    def sample_random_times(self, length: int, *, generator=None):
         """Sample 'length' time points uniformly in interval [0,T]"""
-        return torch.rand(size=(length,))*self.T_max
+        return torch.rand(size=(length,), generator=generator)*self.T_max
     
     @staticmethod
     def _mult_first_dim(t,X):
@@ -43,7 +43,7 @@ class ItoSDE(ABC):
         """
         return t.view(-1,*[1]*(X.dim()-1))*X
         
-    def run_forward(self, X_0: Tensor, t: Tensor, clip_factor: float = 0.01):
+    def run_forward(self, X_0: Tensor, t: Tensor, clip_factor: float = 0.01, *, generator=None):
         """
         Function to evolve SDE forward in time from 0 to t<=self.T_max.
         Assume that conditional distribution is Gaussian
@@ -55,7 +55,7 @@ class ItoSDE(ABC):
             noise: shape as X_0 - noise converting X_0 to X_t
             score: shape as X_0 - score of conditional distribution q_t|0(X_t|X_0)
         """
-        noise = torch.randn(size=X_0.shape)
+        noise = torch.randn(size=X_0.shape, generator=generator)
         cond_std = self.cond_std(X_0,t)
         cond_exp = self.cond_exp(X_0,t)
         X_t = self._mult_first_dim(cond_std,noise)+cond_exp
@@ -65,10 +65,10 @@ class ItoSDE(ABC):
 
         return X_t, noise, score
         
-    def run_forward_random_times(self, X_0: Tensor):
+    def run_forward_random_times(self, X_0: Tensor, *, generator=None):
         """Function to evolve SDE forward until random times."""
-        t = self.sample_random_times(X_0.shape[0])
-        X_t, noise, score = self.run_forward(X_0,t)
+        t = self.sample_random_times(X_0.shape[0], generator=generator)
+        X_t, noise, score = self.run_forward(X_0,t, generator=generator)
         return X_t, noise, score, t
 
 class VPSDE(ItoSDE):

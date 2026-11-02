@@ -28,10 +28,19 @@ Saved figures and the GIF go to `results/` (ignored by Git). The original archit
 
 Both training and validation MSE curves are measured after each epoch using the
 same final weights, `model.eval()`, and `torch.no_grad()`. Each split uses the same
-sample-weighted mean MSE and fresh random diffusion times and Gaussian noise.
+sample-weighted mean MSE on fixed diffusion examples prepared before training.
+`--evaluation-seed` (default 12345) controls the training evaluation examples;
+validation uses seed + 1. These independent CPU generators do not consume the
+training RNG stream. Training optimization still draws fresh times and noise.
+Each run saves `evaluation_<run-name>.pt` containing `training` and `validation`
+dictionaries with CPU tensors `X_t`, `time`, `noise`, `score`, split `indices`,
+and their seeds. The same cached examples are evaluated every epoch, in split
+dataset order, and can be reloaded with `torch.load(..., weights_only=True)`.
+They occupy CPU memory for the duration of training.
 Optimization itself still runs in `model.train()`; its batch losses are not the
-plotted training curve. Older runs recorded training losses during optimization,
-so their training curves use a different measurement procedure.
+plotted training curve. Historical runs may use fresh evaluation noise each
+epoch or record training loss during optimization; check their saved configs
+before comparing curves with new runs.
 
 ## Forward mean verification (no training)
 
