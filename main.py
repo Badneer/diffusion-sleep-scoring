@@ -20,6 +20,7 @@ from src.train import train_diffusion_model
 from src.sample import run_backwards
 from src.utils import plot_score_vector_field
 from src.visualize import plot_forward_evolution, plot_reverse_evolution, save_reverse_animation
+from src.visualize import plot_losses
 
 
 def main():
@@ -44,6 +45,7 @@ def main():
     else:
         output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_{timestamp}"
     output_dir.mkdir(exist_ok=True)
+    
     torch.manual_seed(42)
 
     data, dataset_metadata = make_experiment_data(
@@ -53,6 +55,7 @@ def main():
     dataset = ManifoldDataset(data)
     train_size = int(0.8 * len(dataset))
     val_size = len(dataset) - train_size
+
     if train_size == 0 or val_size == 0:
         parser.error("The dataset must be large enough for nonempty training and validation splits")
     if train_size % 128 == 1:
@@ -60,6 +63,7 @@ def main():
     train_data, val_data = random_split(
         dataset, [train_size, val_size], generator=torch.Generator().manual_seed(42),
     )
+
     train_loader = DataLoader(train_data, batch_size=128, shuffle=True)
     val_loader = DataLoader(val_data, batch_size=128, shuffle=False)
 
@@ -158,16 +162,7 @@ def main():
     with open(output_dir / f"config_{run_name}.json", "w") as f:
         json.dump(config, f, indent=4)
 
-    fig, ax = plt.subplots()
-    epochs = np.arange(1, args.epochs + 1)
-    ax.plot(epochs, losses, label="Training (eval)")
-    ax.plot(epochs, val_losses, label="Validation (eval)")
-    ax.scatter(best_epoch, best_val_loss, marker="*", s=100,
-               label=f"Best validation (epoch {best_epoch})", zorder=3)
-    ax.set(xlabel="Epochs", ylabel="Mean squared error")
-    ax.legend()
-    fig.savefig(output_dir / "training_loss.png")
-    plt.close(fig)
+    plot_losses(losses, val_losses, output_dir / "training_loss.png")
 
     if args.experiment in (0, 1, 2):
         for time in (1.0, 0.5, 0.25, 0.0):

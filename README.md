@@ -80,13 +80,23 @@ seed overwrites that image, even if the sample count changes.
 
 - `data.png`: original dataset
 - `forward_evolution.png`: eight forward diffusion times
-- `training_loss.png`: loss checkpoints
+- `training_loss.png`: raw training/validation losses, trailing 100-epoch means,
+  and a zoom after the first 10% of epochs; the star marks the raw validation minimum
 - `score_t_*.png`: learned score fields at four times
 - `reverse_evolution.png`: reverse steps and displacement arrows
 - `generated_samples.png`: final sampled points
 - `diffusion_model_sampling.gif`: animated reverse trajectory (red = original data, blue = samples)
 
 ## Structure
+
+Replot an existing run without retraining (replaces its `training_loss.png`):
+
+```bash
+python utils/plot_losses.py "hpc_results/<experiment-folder>" --window 100
+```
+
+The smoothing window is capped at 10% of the history length (minimum 1).
+Smoothing affects only the visualization, not saved losses or checkpoint selection.
 
 - `main.py`: single entry point for the tutorial experiment
 - `src/data.py`: original 2D data generation and PyTorch dataset
