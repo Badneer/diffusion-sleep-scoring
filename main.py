@@ -98,7 +98,7 @@ def main():
     checkpoint_path = output_dir / f"model_{run_name}.pt"
 
     model = FullConnectedScoreModel(data_dim=data.shape[1])
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
+    optimizer = torch.optim.Adam(model.parameters(), lr=3e-4, weight_decay=1e-5)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     if device == "cuda":

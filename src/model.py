@@ -3,7 +3,7 @@ from torch import nn
 from torch.nn import functional as F
 
 class FullConnectedScoreModel(nn.Module):
-    def __init__(self, data_dim: int, hidden_dim: int = 256, n_hidden_layers: int = 2):
+    def __init__(self, data_dim: int, hidden_dim: int = 512, n_hidden_layers: int = 2):
         super(FullConnectedScoreModel, self).__init__()
 
         # Input layer

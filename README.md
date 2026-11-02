@@ -26,6 +26,23 @@ python main.py --epochs 1 --samples 256 --steps 3
 
 Saved figures and the GIF go to `results/` (ignored by Git). The original architecture notes are in `docs/`.
 
+Waveform experiments 3-6 now sample an independent amplitude per signal from
+`Uniform(0.5, 1.5)`, before adding data noise. Frequencies and random phase are
+unchanged; data noise keeps its original standard deviation. Edit
+`amplitude_min, amplitude_max = 0.5, 1.5` inside each individual waveform
+function in `src/data.py` to change that waveform's distribution. Set both
+values to `1` for fixed unit amplitude. Geometry experiments 0-2 are unaffected.
+
+```bash
+python main.py --experiment 6 --samples 5000 --epochs 3000 --steps 500 --noisy
+```
+
+The config records the amplitude distribution, range, per-waveform sampling and
+application before noise in `dataset.signals[*].amplitude`. These values come
+from each waveform function's actual bounds, including when the mixed dataset
+uses different bounds per waveform family. When reconstructing an archived
+dataset, use the waveform definitions recorded for that run.
+
 Both training and validation MSE curves are measured after each epoch using the
 same final weights, `model.eval()`, and `torch.no_grad()`. Each split uses the same
 sample-weighted mean MSE and fresh random diffusion times and Gaussian noise.

@@ -7,7 +7,14 @@ SINE_SIGNAL_FREQUENCY = 1
 TRIANGULAR_SIGNAL_FREQUENCY = 3
 SQUARE_SIGNAL_FREQUENCY = 2
 
-SIGNAL_AMPLITUDE = 1
+SINE_SIGNAL_AMPLITUDE_MIN = 0.5
+SINE_SIGNAL_AMPLITUDE_MAX = 1.5
+
+SQUARE_SIGNAL_AMPLITUDE_MIN = 0.5
+SQUARE_SIGNAL_AMPLITUDE_MAX = 1.5
+
+TRIANGULAR_SIGNAL_AMPLITUDE_MIN = 0.5
+TRIANGULAR_SIGNAL_AMPLITUDE_MAX = 1.5
 
 DATA_NOISE_STD = 0.02
 SQUARE_NOISE_STD = 0.1
@@ -28,7 +35,25 @@ class ManifoldDataset(Dataset):
 def manifold_func(x):
     return x**2
 
-def make_sine_wave_data(n_samples=1000, signal_length=64, sine_frequency=3, noisy=True):
+def _finish_waveform(data, noisy, amplitude_min, amplitude_max, return_metadata):
+    """Apply per-waveform amplitude before noise, and describe the actual bounds."""
+    if amplitude_min == amplitude_max:
+        data = data * amplitude_min
+        amplitude_metadata = amplitude_min
+    else:
+        data = data * torch.empty(len(data), 1).uniform_(amplitude_min, amplitude_max)
+        amplitude_metadata = {
+            "distribution": "uniform", "range": [amplitude_min, amplitude_max],
+            "upper_bound_exclusive": True, "sampling_unit": "waveform",
+            "independent_of_phase": True, "applied_before_data_noise": True,
+        }
+    if noisy:
+        data += DATA_NOISE_STD * torch.randn_like(data)
+    return (data, amplitude_metadata) if return_metadata else data
+
+
+def make_sine_wave_data(n_samples=1000, signal_length=64, sine_frequency=3, noisy=True,
+                        *, return_metadata=False):
     sin_grid = torch.arange(signal_length) / signal_length
     phase = torch.rand(n_samples) * 2 * torch.pi
 
@@ -36,38 +61,39 @@ def make_sine_wave_data(n_samples=1000, signal_length=64, sine_frequency=3, nois
     phase = phase.unsqueeze(1)
 
     data = torch.sin(2 * torch.pi * sine_frequency * sin_grid + phase)
+    amplitude_min, amplitude_max = SINE_SIGNAL_AMPLITUDE_MIN, SINE_SIGNAL_AMPLITUDE_MAX
+    return _finish_waveform(data, noisy, amplitude_min, amplitude_max, return_metadata)
 
-    if noisy:
-        data += DATA_NOISE_STD * torch.randn_like(data)
-
-    return data
-
-def make_triangular_wave_data(n_samples=1000, signal_length=64, triangular_frequency=3, noisy=True):
+def make_triangular_wave_data(n_samples=1000, signal_length=64, triangular_frequency=3, noisy=True,
+                              *, return_metadata=False):
     t = torch.arange(signal_length) / signal_length
     phase = torch.rand(n_samples, 1)  # Random phase in cycles.
     cycles = triangular_frequency * t.unsqueeze(0) + phase
     data = 4 * torch.abs(cycles - torch.floor(cycles + 0.5)) - 1
-    if noisy:
-        data += DATA_NOISE_STD * torch.randn_like(data)
-    return data
+    amplitude_min, amplitude_max = TRIANGULAR_SIGNAL_AMPLITUDE_MIN, TRIANGULAR_SIGNAL_AMPLITUDE_MAX
+    return _finish_waveform(data, noisy, amplitude_min, amplitude_max, return_metadata)
 
-def make_square_wave_data(n_samples=1000, signal_length=64, square_frequency=3, noisy=True):
+def make_square_wave_data(n_samples=1000, signal_length=64, square_frequency=3, noisy=True,
+                          *, return_metadata=False):
     t = torch.arange(signal_length) / signal_length
     phase = torch.rand(n_samples, 1) * 2 * torch.pi
     wave = torch.sin(2 * torch.pi * square_frequency * t.unsqueeze(0) + phase)
     data = torch.where(wave >= 0, 1.0, -1.0)
-    if noisy:
-        data += DATA_NOISE_STD * torch.randn_like(data)
-    return data
+    amplitude_min, amplitude_max = SQUARE_SIGNAL_AMPLITUDE_MIN, SQUARE_SIGNAL_AMPLITUDE_MAX
+    return _finish_waveform(data, noisy, amplitude_min, amplitude_max, return_metadata)
 
-def make_mixed_wave_data(n_samples=1000, signal_length=64, sine_frequency=3, triangular_frequency=3, square_frequency=3, noisy=True):
-    sin_wave = make_sine_wave_data(n_samples, signal_length, sine_frequency=sine_frequency, noisy=noisy)
-    triangular_wave = make_triangular_wave_data(n_samples, signal_length, triangular_frequency=triangular_frequency, noisy=noisy)
-    square_wave = make_square_wave_data(n_samples, signal_length, square_frequency=square_frequency, noisy=noisy)
+def make_mixed_wave_data(n_samples=1000, signal_length=64, sine_frequency=3, triangular_frequency=3, square_frequency=3, noisy=True,
+                         *, return_metadata=False):
+    sin_wave, sine_amplitude = make_sine_wave_data(n_samples, signal_length, sine_frequency=sine_frequency, noisy=noisy, return_metadata=True)
+    triangular_wave, triangular_amplitude = make_triangular_wave_data(n_samples, signal_length, triangular_frequency=triangular_frequency, noisy=noisy, return_metadata=True)
+    square_wave, square_amplitude = make_square_wave_data(n_samples, signal_length, square_frequency=square_frequency, noisy=noisy, return_metadata=True)
 
     mixed_data = torch.cat([sin_wave, triangular_wave, square_wave], dim=0)
     # Shuffle the mixed data to ensure randomness
     mixed_data = mixed_data[torch.randperm(mixed_data.size(0))]
+    if return_metadata:
+        return mixed_data, {"sine": sine_amplitude, "triangular": triangular_amplitude,
+                            "square": square_amplitude}
     return mixed_data
 
 def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
@@ -75,6 +101,7 @@ def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
     """Generate data, optionally returning (data, JSON-compatible metadata).
 
     The caller controls the random seed; metadata records the current Torch seed.
+    Each waveform generator defines its own amplitude bounds before data noise.
     """
     if experiment_selector == 0:
         x = torch.rand(n_samples)
@@ -103,13 +130,16 @@ def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
         if noisy:
             data += noise
     elif experiment_selector == 3:
-        data = make_sine_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, sine_frequency=SINE_SIGNAL_FREQUENCY, noisy=noisy)
+        data, amplitude = make_sine_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, sine_frequency=SINE_SIGNAL_FREQUENCY, noisy=noisy, return_metadata=True)
+        amplitudes = {"sine": amplitude}
     elif experiment_selector == 4:
-        data = make_triangular_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, triangular_frequency=TRIANGULAR_SIGNAL_FREQUENCY, noisy=noisy)
+        data, amplitude = make_triangular_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, triangular_frequency=TRIANGULAR_SIGNAL_FREQUENCY, noisy=noisy, return_metadata=True)
+        amplitudes = {"triangular": amplitude}
     elif experiment_selector == 5:
-        data = make_square_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, square_frequency=SQUARE_SIGNAL_FREQUENCY, noisy=noisy)
+        data, amplitude = make_square_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, square_frequency=SQUARE_SIGNAL_FREQUENCY, noisy=noisy, return_metadata=True)
+        amplitudes = {"square": amplitude}
     elif experiment_selector == 6:
-        data = make_mixed_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, sine_frequency=SINE_SIGNAL_FREQUENCY, triangular_frequency=TRIANGULAR_SIGNAL_FREQUENCY, square_frequency=SQUARE_SIGNAL_FREQUENCY, noisy=noisy)
+        data, amplitudes = make_mixed_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, sine_frequency=SINE_SIGNAL_FREQUENCY, triangular_frequency=TRIANGULAR_SIGNAL_FREQUENCY, square_frequency=SQUARE_SIGNAL_FREQUENCY, noisy=noisy, return_metadata=True)
     else:
         raise ValueError('Invalid experiment_selector value')
     if not return_metadata:
@@ -150,7 +180,7 @@ def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
             {"type": signal_type, "samples": n_samples,
              "frequency": SINE_SIGNAL_FREQUENCY if signal_type == "sine" else TRIANGULAR_SIGNAL_FREQUENCY if signal_type == "triangular" else SQUARE_SIGNAL_FREQUENCY if signal_type == "square" else None,
              "frequency_unit": "cycles_per_waveform",
-             "amplitude": SIGNAL_AMPLITUDE, "signal_length": SIGNAL_LENGTH,
+             "amplitude": amplitudes[signal_type], "signal_length": SIGNAL_LENGTH,
              "phase": {"distribution": "uniform", "range": [0.0, 1.0],
                        "unit": "cycles", "upper_bound_exclusive": True},
              "noise": dict(noise)}
