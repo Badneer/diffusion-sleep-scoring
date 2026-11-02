@@ -42,13 +42,17 @@ def main():
                         help="Width of each hidden layer (default: 256)")
     parser.add_argument("--training-seed", type=int, default=42,
                         help="Seed for model initialization, batch order and training diffusion")
+    parser.add_argument("--learning-rate", type=float, default=1e-3,
+                        help="Adam learning rate (default: 0.001)")
     args = parser.parse_args()
     if args.epochs <= 0:
         parser.error("--epochs must be positive")
     if args.hidden_dim <= 0:
         parser.error("--hidden-dim must be positive")
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-    run_suffix = f"h{args.hidden_dim}_seed{args.training_seed}_{timestamp}"
+    if not np.isfinite(args.learning_rate) or args.learning_rate <= 0:
+        parser.error("--learning-rate must be finite and positive")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M")
+    run_suffix = f"h{args.hidden_dim}_lr{args.learning_rate:g}_seed{args.training_seed}_{timestamp}"
     if args.noisy:
         output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_noisy_{run_suffix}"
     else:
@@ -112,7 +116,7 @@ def main():
 
     torch.manual_seed(args.training_seed)
     model = FullConnectedScoreModel(data_dim=data.shape[1], hidden_dim=args.hidden_dim)
-    optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
+    optimizer = torch.optim.Adam(model.parameters(), lr=args.learning_rate, weight_decay=1e-5)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
     # Width changes how many random numbers initialization consumes. Reset so
@@ -160,7 +164,8 @@ def main():
             "split_seed": 42,
             "training_seed": args.training_seed,
             "batch_size": 128,
-            "optimizer": {"class": "Adam", "lr": 1e-3, "weight_decay": 1e-5},
+            "optimizer": {"class": "Adam", "lr": args.learning_rate, "weight_decay": 1e-5},
+            "torch_num_threads": torch.get_num_threads(),
             "sampling_seed": 42,
             "train_samples": train_size,
             "validation_samples": val_size,

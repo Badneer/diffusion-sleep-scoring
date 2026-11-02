@@ -34,6 +34,37 @@ model initialization is seeded separately from those draws. Sampling uses seed
 42 for all runs. These explicit RNG boundaries change results relative to older
 runs, even with the default width and seed. Run folders include width and seed.
 
+Set Adam's learning rate with `--learning-rate` (default `0.001`). For the
+learning-rate comparison, keep width 512, seeds 101/102/103 and all data,
+evaluation, and sampling settings fixed; compare `0.0001`, `0.0003`, and `0.001`.
+Folders also include the learning rate, and configs record the actual optimizer
+setting. This comparison measures performance under the same epoch budget;
+smaller learning rates may need longer to converge.
+
+To repeat the complete learning-rate experiment and produce fresh reports:
+
+```powershell
+& C:/Users/banto/miniforge3/envs/DiffusionModels/python.exe -m utils.compare_learning_rates --output results/lr_comparison_repeat
+```
+
+Run from the repository root. This trains all nine models from scratch:
+width 512, learning rates 0.0001/0.0003/0.001, training seeds 101/102/103,
+1,000 epochs, experiment 6 with 5,000 noisy signals per family. It then evaluates
+each checkpoint with sampling seeds 123/124/125, 1,000 signals and 500 steps.
+Data/split seeds stay 42 and evaluation seed stays 12345. The existing comparison
+is preserved. Training artifacts remain under `results/`; the selected output
+folder stores a manifest, logs, `training_runs.csv`, `generated_runs.csv`,
+`summary.json`, `report.md`, and per-rate/sampling-seed evaluation folders.
+
+Choose a fresh output folder for each new experiment. To resume an interrupted
+comparison, repeat the same command and arguments with `--resume`; completed
+training jobs and completed evaluations are reused and rechecked. Keep the source
+code unchanged when resuming. Add `--epochs 2000` to a new comparison for a longer
+training budget. `--learning-rates`, `--training-seeds`, `--sampling-seeds`,
+`--hidden-dim`, `--samples`, `--generated-samples`, `--steps` and
+`--evaluation-seed` are configurable. Report statistics are computed from the new
+measurements; no winning learning rate is hard-coded.
+
 For the nine-run width comparison in PowerShell:
 
 ```powershell
@@ -60,6 +91,28 @@ Optimization itself still runs in `model.train()`; its batch losses are not the
 plotted training curve. Historical runs may use fresh evaluation noise each
 epoch or record training loss during optimization; check their saved configs
 before comparing curves with new runs.
+
+## Generated-signal distribution evaluation
+
+Evaluate the runs listed in the width-comparison CSV without retraining:
+
+```bash
+python -m utils.evaluate_generated --runs-csv results/width_comparison_20261102/runs.csv --output results/generated_quality_20261102
+```
+
+Direct execution (`python utils/evaluate_generated.py ...`) also works. Defaults:
+1,000 signals per checkpoint, 500 reverse steps, common sampling seed 123, CPU
+with 4 threads and batches of 128. Both the seed and batch size define the exact
+sampling realization. The evaluator validates current data/SDE against archived
+evaluation tensors before using held-out real signals. It requires at least
+twice `--samples` validation signals for disjoint real-reference comparisons.
+
+Outputs include raw generated arrays, real validation signals, reference positions,
+distribution and random-waveform plots, per-run CSV, grouped JSON, settings, and
+a Markdown report. RMS/amplitude, spectral-power and autocorrelation distances
+compare distributions without category labels; lower is closer. Metrics have
+different units and are not combined into a single score. Real-versus-real
+resampling supplies finite-sample context, not a statistical acceptance threshold.
 
 ## Forward mean verification (no training)
 
