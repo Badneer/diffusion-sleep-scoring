@@ -26,6 +26,25 @@ python main.py --epochs 1 --samples 256 --steps 3
 
 Saved figures and the GIF go to `results/` (ignored by Git). The original architecture notes are in `docs/`.
 
+Compare widths using `--hidden-dim` (default 256) and training randomness using
+`--training-seed` (default 42). Data generation and the 80/20 split retain seed
+42, and evaluation retains its separate seed. With the same training seed,
+different widths receive the same batch order and training diffusion draws;
+model initialization is seeded separately from those draws. Sampling uses seed
+42 for all runs. These explicit RNG boundaries change results relative to older
+runs, even with the default width and seed. Run folders include width and seed.
+
+For the nine-run width comparison in PowerShell:
+
+```powershell
+foreach ($width in 128, 256, 512) {
+    foreach ($trainingSeed in 101, 102, 103) {
+        & C:/Users/banto/miniforge3/envs/DiffusionModels/python.exe main.py --experiment 6 --samples 5000 --epochs 1000 --steps 500 --noisy --hidden-dim $width --training-seed $trainingSeed --evaluation-seed 12345
+        if ($LASTEXITCODE -ne 0) { throw "Run failed: width=$width seed=$trainingSeed" }
+    }
+}
+```
+
 Both training and validation MSE curves are measured after each epoch using the
 same final weights, `model.eval()`, and `torch.no_grad()`. Each split uses the same
 sample-weighted mean MSE on fixed diffusion examples prepared before training.

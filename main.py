@@ -38,14 +38,21 @@ def main():
     parser.add_argument("-st", "--steps", type=int, default=10)
     parser.add_argument("--evaluation-seed", type=int, default=12345,
                         help="Seed for fixed training evaluation; validation uses seed + 1")
+    parser.add_argument("--hidden-dim", type=int, default=256,
+                        help="Width of each hidden layer (default: 256)")
+    parser.add_argument("--training-seed", type=int, default=42,
+                        help="Seed for model initialization, batch order and training diffusion")
     args = parser.parse_args()
     if args.epochs <= 0:
         parser.error("--epochs must be positive")
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    if args.hidden_dim <= 0:
+        parser.error("--hidden-dim must be positive")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    run_suffix = f"h{args.hidden_dim}_seed{args.training_seed}_{timestamp}"
     if args.noisy:
-        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_noisy_{timestamp}"
+        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_noisy_{run_suffix}"
     else:
-        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_{timestamp}"
+        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_{run_suffix}"
     output_dir.mkdir(exist_ok=True)
     
     torch.manual_seed(42)
@@ -66,7 +73,10 @@ def main():
         dataset, [train_size, val_size], generator=torch.Generator().manual_seed(42),
     )
 
-    train_loader = DataLoader(train_data, batch_size=128, shuffle=True)
+    train_loader = DataLoader(
+        train_data, batch_size=128, shuffle=True,
+        generator=torch.Generator().manual_seed(args.training_seed),
+    )
     val_loader = DataLoader(val_data, batch_size=128, shuffle=False)
 
     fig, ax = plt.subplots()
@@ -100,10 +110,14 @@ def main():
     checkpoint_path = output_dir / f"model_{run_name}.pt"
     evaluation_path = output_dir / f"evaluation_{run_name}.pt"
 
-    model = FullConnectedScoreModel(data_dim=data.shape[1])
+    torch.manual_seed(args.training_seed)
+    model = FullConnectedScoreModel(data_dim=data.shape[1], hidden_dim=args.hidden_dim)
     optimizer = torch.optim.Adam(model.parameters(), lr=1e-3, weight_decay=1e-5)
     device = "cuda" if torch.cuda.is_available() else "cpu"
 
+    # Width changes how many random numbers initialization consumes. Reset so
+    # paired runs with the same seed receive identical training diffusion noise.
+    torch.manual_seed(args.training_seed)
     if device == "cuda":
         torch.cuda.synchronize()
     training_start = perf_counter()
@@ -144,6 +158,10 @@ def main():
             ),
             "total_time_seconds": training_total_seconds,
             "split_seed": 42,
+            "training_seed": args.training_seed,
+            "batch_size": 128,
+            "optimizer": {"class": "Adam", "lr": 1e-3, "weight_decay": 1e-5},
+            "sampling_seed": 42,
             "train_samples": train_size,
             "validation_samples": val_size,
             "loss_evaluation": {
@@ -179,7 +197,8 @@ def main():
             plt.savefig(output_dir / f"score_t_{time:.2f}.png")
             plt.close()
 
-    x_start = torch.randn(next(iter(train_loader)).shape)
+    torch.manual_seed(42)
+    x_start = torch.randn(min(128, train_size), data.shape[1])
     trajectory, time_grid = run_backwards(model, sde, x_start, device=device,
                                           train_score=False, n_steps=args.steps,
                                           plot_evolution=False)
