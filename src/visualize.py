@@ -4,7 +4,45 @@ import math
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.animation import FuncAnimation, PillowWriter
+from matplotlib.ticker import MultipleLocator
 import torch
+
+
+def plot_waveform_samples(samples, output_path, title, max_samples=10):
+    """Show the first waveforms individually with common amplitude axes."""
+    if isinstance(samples, torch.Tensor):
+        samples = samples.detach().cpu().numpy()
+    count = min(max_samples, len(samples))
+    if count < 1:
+        raise ValueError("At least one waveform is required")
+    columns = min(2, count)
+    fig, axes = plt.subplots(math.ceil(count / columns), columns,
+                             figsize=(12, 2.2 * math.ceil(count / columns)),
+                             sharex=True, sharey=True, squeeze=False,
+                             constrained_layout=True)
+    for index, ax in enumerate(axes.flat):
+        if index >= count:
+            ax.axis("off")
+            continue
+        ax.plot(samples[index], linewidth=1)
+        ax.set(title=f"Sample {index + 1}", xlabel="Sample index", ylabel="Amplitude")
+    # Shared limits are complete only after every waveform has been plotted.
+    low, high = axes.flat[0].get_ylim()
+    grid_step = 0.25
+    if (high - low) / grid_step > 20:
+        target = (high - low) / 20
+        scale = 10 ** math.floor(math.log10(target))
+        grid_step = next(step * scale for step in (1, 2, 2.5, 5, 10) if step * scale >= target)
+    for ax in list(axes.flat)[:count]:
+        ax.xaxis.set_major_locator(MultipleLocator(10))
+        ax.yaxis.set_major_locator(MultipleLocator(0.5 if grid_step == 0.25 else 4 * grid_step))
+        ax.yaxis.set_minor_locator(MultipleLocator(grid_step))
+        ax.tick_params(axis="both", which="major", labelsize=9)
+        ax.set_axisbelow(True)
+        ax.grid(True, which="both", axis="both", linewidth=0.5, alpha=0.4)
+    fig.suptitle(f"{title} ({count} samples)")
+    fig.savefig(output_path, dpi=140)
+    plt.close(fig)
 
 
 def plot_losses(train_losses, val_losses, output_path, window=100):

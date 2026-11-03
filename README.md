@@ -133,7 +133,7 @@ seed overwrites that image, even if the sample count changes.
   and a zoom after the first 10% of epochs; the star marks the raw validation minimum
 - `score_t_*.png`: learned score fields at four times
 - `reverse_evolution.png`: reverse steps and displacement arrows
-- `generated_samples.png`: final sampled points
+- `generated_samples.png`: final sampled points, or the first 10 generated waveforms in individual subplots
 - `diffusion_model_sampling.gif`: animated reverse trajectory (red = original data, blue = samples)
 
 ## Structure

@@ -13,7 +13,7 @@ from src.experiment import (prepare_run, prepare_data, prepare_sde, prepare_mode
 from src.sample import run_backwards
 from src.utils import plot_score_vector_field
 from src.visualize import plot_forward_evolution, plot_reverse_evolution, save_reverse_animation
-from src.visualize import plot_losses
+from src.visualize import plot_losses, plot_waveform_samples
 
 
 def main():
@@ -21,25 +21,15 @@ def main():
     args, output_dir = run.args, run.output_dir
     data, dataset_metadata, train_loader, val_loader = prepare_data(run)
 
-    fig, ax = plt.subplots()
-
     if args.experiment in (0, 1, 2):
+        fig, ax = plt.subplots()
         # 2D scatter visualization
         ax.scatter(data[::max(1, len(data)//100), 0], data[::max(1, len(data)//100), 1])
         ax.set(xlim=(-2, 2), ylim=(-2, 2), xlabel="x", ylabel="y")
-
-    elif args.experiment in (3, 4, 5, 6):
-        # Plot the first five waveforms
-        for i in range(5):
-            ax.plot(data[i])
-        ax.set(
-            xlabel="Sample index",
-            ylabel="Amplitude",
-            title="Five example waveforms"
-        )
-
-    fig.savefig(output_dir / "data.png")
-    plt.close(fig)
+        fig.savefig(output_dir / "data.png")
+        plt.close(fig)
+    else:
+        plot_waveform_samples(data, output_dir / "data.png", "Example waveforms")
 
     sde = prepare_sde(run)
     plot_forward_evolution(data, sde, output_dir / "forward_evolution.png", experiment=args.experiment)
@@ -88,22 +78,15 @@ def main():
                                           train_score=False, n_steps=args.steps,
                                           plot_evolution=False)
 
-    fig, ax = plt.subplots()
-
     if args.experiment in (0, 1, 2):
+        fig, ax = plt.subplots()
         ax.scatter(trajectory[-1, :, 0], trajectory[-1, :, 1], s=10)
         ax.set(xlim=(-2, 2), ylim=(-2, 2), title="Reverse diffusion samples")
-
-    elif args.experiment in (3, 4, 5, 6):
-        for i in range(5):
-            ax.plot(trajectory[-1, i])
-
-        ax.set_title(f"Reverse diffusion sample {i + 1}")
-        ax.set_xlabel("Sample index")
-        ax.set_ylabel("Amplitude")
-
-    fig.savefig(output_dir / "generated_samples.png")
-    plt.close(fig)
+        fig.savefig(output_dir / "generated_samples.png")
+        plt.close(fig)
+    else:
+        plot_waveform_samples(trajectory[-1], output_dir / "generated_samples.png",
+                              "Reverse diffusion samples")
 
     if args.experiment in (0, 1, 2):
         plot_reverse_evolution(trajectory, output_dir / "reverse_evolution.png")
