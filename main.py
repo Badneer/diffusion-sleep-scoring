@@ -1,22 +1,15 @@
 """Run the original 2D diffusion tutorial as ordinary Python."""
-from pathlib import Path
-import argparse
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import torch
-from torch.utils.data import DataLoader
-from torch.utils.data import random_split
-from datetime import datetime
 from time import perf_counter
 import numpy as np
-import json
 
 
-from src.data import ManifoldDataset, make_experiment_data
-from src.sde import VPSDE
-from src.model import FullConnectedScoreModel
 from src.train import train_diffusion_model
+from src.experiment import (prepare_run, prepare_data, prepare_sde, prepare_model,
+                            write_run_config, save_run_results)
 from src.sample import run_backwards
 from src.utils import plot_score_vector_field
 from src.visualize import plot_forward_evolution, plot_reverse_evolution, save_reverse_animation
@@ -24,48 +17,9 @@ from src.visualize import plot_losses
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Diffusion model tutorial")
-    parser.add_argument("-e", "--epochs", type=int, default=50)
-    parser.add_argument("-s", "--samples", type=int, default=10000)
-    parser.add_argument("-n", "--noisy", action="store_true", default=False, help="Add noise to the data")
-    parser.add_argument(
-        "-ex", "--experiment", "-experiment", type=int,
-        choices=(0, 1, 2, 3, 4, 5, 6), default=0,
-        help=("0: Parabola | 1: Double Parabola | 2: Square Parabola | "
-              "3: Sinusoidal signal | 4: Triangular signal | "
-              "5: Square signal | 6: Mixed signals"),
-    )
-    parser.add_argument("-st", "--steps", type=int, default=10)
-    args = parser.parse_args()
-    if args.epochs <= 0:
-        parser.error("--epochs must be positive")
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    if args.noisy:
-        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_noisy_{timestamp}"
-    else:
-        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_{timestamp}"
-    output_dir.mkdir(exist_ok=True)
-    
-    torch.manual_seed(42)
-
-    data, dataset_metadata = make_experiment_data(
-        args.samples, args.experiment, args.noisy, return_metadata=True,
-    )
-
-    dataset = ManifoldDataset(data)
-    train_size = int(0.8 * len(dataset))
-    val_size = len(dataset) - train_size
-
-    if train_size == 0 or val_size == 0:
-        parser.error("The dataset must be large enough for nonempty training and validation splits")
-    if train_size % 128 == 1:
-        parser.error("The training split would contain a singleton batch, which BatchNorm cannot process; choose a different --samples value")
-    train_data, val_data = random_split(
-        dataset, [train_size, val_size], generator=torch.Generator().manual_seed(42),
-    )
-
-    train_loader = DataLoader(train_data, batch_size=128, shuffle=True)
-    val_loader = DataLoader(val_data, batch_size=128, shuffle=False)
+    run = prepare_run()
+    args, output_dir = run.args, run.output_dir
+    data, dataset_metadata, train_loader, val_loader = prepare_data(run)
 
     fig, ax = plt.subplots()
 
@@ -87,19 +41,18 @@ def main():
     fig.savefig(output_dir / "data.png")
     plt.close(fig)
 
-    
-    if args.experiment in (0, 1, 2):
-        sde = VPSDE(T_max=1, beta_min=0.01, beta_max=2.0)
-    elif args.experiment in (3, 4, 5, 6):
-        sde = VPSDE(T_max=1, beta_min=0.01, beta_max=20.0)
+    sde = prepare_sde(run)
     plot_forward_evolution(data, sde, output_dir / "forward_evolution.png", experiment=args.experiment)
 
     run_name = output_dir.name
     checkpoint_path = output_dir / f"model_{run_name}.pt"
+    rolling_checkpoint_path = output_dir / "training_checkpoint.pt"
 
-    model = FullConnectedScoreModel(data_dim=data.shape[1])
-    optimizer = torch.optim.Adam(model.parameters(), lr=3e-4, weight_decay=1e-5)
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model, optimizer, device = prepare_model(
+        run, data.shape[1], learning_rate=3e-4, weight_decay=1e-5,
+    )
+    config = write_run_config(run, dataset_metadata, model, optimizer, sde, train_loader, val_loader)
+    previous_seconds = config["training"]["total_time_seconds"]
 
     if device == "cuda":
         torch.cuda.synchronize()
@@ -107,60 +60,19 @@ def main():
     model, losses, val_losses = train_diffusion_model(
         model, sde, train_loader, optimizer, device=device,
         val_dataloader=val_loader, checkpoint_path=checkpoint_path,
+        rolling_checkpoint_path=rolling_checkpoint_path, resume_state=run.resume_state, run_config=config,
         n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
     if device == "cuda":
         torch.cuda.synchronize()
-    training_total_seconds = perf_counter() - training_start
+    training_total_seconds = previous_seconds + perf_counter() - training_start
     best_epoch = int(np.argmin(val_losses)) + 1
     best_val_loss = val_losses[best_epoch - 1]
     print(f"Best validation MSE: {best_val_loss:.6f} at epoch {best_epoch}")
     model.load_state_dict(torch.load(checkpoint_path, map_location=device, weights_only=True))
     model.eval()
 
-    training_device = next(model.parameters()).device
-    config = {
-        **vars(args),
-        "dataset": dataset_metadata,
-        "model": {
-            "class": type(model).__name__,
-            "data_dim": model.output_layer.out_features,
-            "hidden_dim": model.input_layer.out_features,
-            "n_hidden_layers": len(model.hidden_layers),
-            "total_parameters": sum(p.numel() for p in model.parameters()),
-            "trainable_parameters": sum(
-                p.numel() for p in model.parameters() if p.requires_grad
-            ),
-        },
-        "training": {
-            "device": str(training_device),
-            "device_name": (
-                torch.cuda.get_device_name(training_device)
-                if training_device.type == "cuda" else "CPU"
-            ),
-            "total_time_seconds": training_total_seconds,
-            "split_seed": 42,
-            "train_samples": train_size,
-            "validation_samples": val_size,
-            "loss_evaluation": {
-                "model_mode": "eval",
-                "timing": "end_of_epoch",
-                "metric": "mean_squared_error",
-                "target": "noise",
-                "diffusion_sampling": "fresh_random_times_and_noise_per_pass",
-            },
-            "best_epoch": best_epoch,
-            "best_validation_loss": best_val_loss,
-        },
-    }
-
-    
-
-    np.save(output_dir / f"losses_{run_name}.npy", losses)
-    np.save(output_dir / f"validation_losses_{run_name}.npy", val_losses)
-
-    with open(output_dir / f"config_{run_name}.json", "w") as f:
-        json.dump(config, f, indent=4)
+    save_run_results(run, config, losses, val_losses, training_total_seconds)
 
     plot_losses(losses, val_losses, output_dir / "training_loss.png")
 
@@ -177,7 +89,7 @@ def main():
                                           plot_evolution=False)
 
     fig, ax = plt.subplots()
-    
+
     if args.experiment in (0, 1, 2):
         ax.scatter(trajectory[-1, :, 0], trajectory[-1, :, 1], s=10)
         ax.set(xlim=(-2, 2), ylim=(-2, 2), title="Reverse diffusion samples")
@@ -196,7 +108,7 @@ def main():
     if args.experiment in (0, 1, 2):
         plot_reverse_evolution(trajectory, output_dir / "reverse_evolution.png")
         save_reverse_animation(trajectory, data, output_dir / "diffusion_model_sampling.gif")
-    
+
     print(f"Finished: generated {len(trajectory[-1])} samples in {output_dir}/")
 
 

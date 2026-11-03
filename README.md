@@ -50,6 +50,38 @@ Optimization itself still runs in `model.train()`; its batch losses are not the
 plotted training curve. Older runs recorded training losses during optimization,
 so their training curves use a different measurement procedure.
 
+## Rolling training checkpoints and resume
+
+Every 1,000 completed epochs and at normal completion, training atomically
+replaces `training_checkpoint.pt` in the run folder. This contains the latest
+model, optimizer, completed epoch, target epoch count, loss histories, best-model
+weights, data/split fingerprints, SDE/run settings, and Torch/DataLoader random
+states. The separate `model_<run>.pt` remains the best-validation model used for
+sampling. The initial config is written before training, then updated on completion.
+
+Resume in the same run folder:
+
+```bash
+python main.py --resume results/<run>/training_checkpoint.pt
+python main.py --resume results/<run>/training_checkpoint.pt --epochs 5000
+```
+
+`--epochs` is the total target: epoch 2,000 resumes at 2,001. Without this option,
+the saved target is used. To extend an already completed run, supply a larger
+target. Other training arguments are rejected; settings come from the checkpoint.
+Keep the original run folder name and data definitions. Regenerated metadata,
+actual data and split indices are checked before continuing. The best-model file
+is restored to the version belonging to the saved checkpoint before training resumes.
+
+There is no mid-epoch or signal-handler save. A forced interruption can lose up
+to 999 completed epochs, and no rolling checkpoint exists before the first save.
+A temporary file is replaced atomically, so a failed save preserves the previous
+valid checkpoint. CPU resume is tested for exact reproducibility with the same
+thread count; switching device, thread count or software versions can change
+numerical results. CUDA resume state handling is included but was not GPU-tested.
+Legacy weights-only `.pt`
+files can still be sampled but do not contain enough state for this resume command.
+
 ## Forward mean verification (no training)
 
 Verify the conditional mean of one fixed sample, `data[0]`, using the existing
@@ -116,6 +148,7 @@ The smoothing window is capped at 10% of the history length (minimum 1).
 Smoothing affects only the visualization, not saved losses or checkpoint selection.
 
 - `main.py`: single entry point for the tutorial experiment
+- `src/experiment.py`: CLI, fresh/resumed run setup, configuration and result saving
 - `src/data.py`: original 2D data generation and PyTorch dataset
 - `src/sde.py`: ItoSDE and VPSDE
 - `src/model.py`: fully connected score/noise network
