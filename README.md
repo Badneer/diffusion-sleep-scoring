@@ -27,17 +27,19 @@ python main.py --epochs 1 --samples 256 --steps 3
 Saved figures and the GIF go to `results/` (ignored by Git). The original architecture notes are in `docs/`.
 
 Waveform experiments 3-6 now sample an independent amplitude per signal from
-`Uniform(0.5, 1.5)`, before adding data noise. Frequencies and random phase are
-unchanged; data noise keeps its original standard deviation. Edit
-`amplitude_min, amplitude_max = 0.5, 1.5` inside each individual waveform
-function in `src/data.py` to change that waveform's distribution. Set both
-values to `1` for fixed unit amplitude. Geometry experiments 0-2 are unaffected.
+`Uniform(0.5, 1.5)`, before adding data noise. Each signal also gets an independent
+continuous frequency from `Uniform(1, 3)` cycles per waveform, shared across all
+three families. Edit `SIGNAL_FREQUENCY_MIN/MAX` at the top of `src/data.py` to
+change the shared frequency range, and each family's `*_SIGNAL_AMPLITUDE_MIN/MAX`
+to change its amplitude range. Equal bounds give a fixed value. Random phase
+and data-noise standard deviation are unchanged. Geometry experiments 0-2 are unaffected.
 
 ```bash
 python main.py --experiment 6 --samples 5000 --epochs 3000 --steps 500 --noisy
 ```
 
-The config records the amplitude distribution, range, per-waveform sampling and
+The config records the frequency distribution in `dataset.signals[*].frequency`,
+and the amplitude distribution, range, per-waveform sampling and
 application before noise in `dataset.signals[*].amplitude`. These values come
 from each waveform function's actual bounds, including when the mixed dataset
 uses different bounds per waveform family. When reconstructing an archived

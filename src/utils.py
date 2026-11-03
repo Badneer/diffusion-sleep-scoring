@@ -1,41 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import torch
-from scipy.stats import gaussian_kde
-
-
-def plot_2d_kde(data, ax=None, levels=10, gridsize=100, padding=0.2):
-    """Plot a 2D kernel density estimate for points shaped (N, 2)."""
-    if torch.is_tensor(data):
-        data = data.detach().cpu().numpy()
-
-    data = np.asarray(data)
-    if data.ndim != 2 or data.shape[1] != 2:
-        raise ValueError("data must have shape (N, 2)")
-
-    if ax is None:
-        _, ax = plt.subplots()
-
-    kde = gaussian_kde(data.T)
-
-    x_min, y_min = data.min(axis=0)
-    x_max, y_max = data.max(axis=0)
-    x_pad = padding * max(x_max - x_min, 1e-6)
-    y_pad = padding * max(y_max - y_min, 1e-6)
-
-    x_grid = np.linspace(x_min - x_pad, x_max + x_pad, gridsize)
-    y_grid = np.linspace(y_min - y_pad, y_max + y_pad, gridsize)
-    xx, yy = np.meshgrid(x_grid, y_grid)
-
-    positions = np.vstack([xx.ravel(), yy.ravel()])
-    density = kde(positions).reshape(xx.shape)
-
-    contour = ax.contourf(xx, yy, density, levels=levels, cmap="viridis")
-    ax.set_xlabel("x")
-    ax.set_ylabel("y")
-    plt.colorbar(contour, ax=ax, label="Density")
-
-    return ax
 
 
 def plot_score_vector_field(

@@ -3,7 +3,7 @@ import matplotlib.pyplot as plt
 from torch import Tensor
 from .sde import ItoSDE
 
-def run_backwards(model: torch.nn.Module, sde: ItoSDE, x_start: Tensor, device, train_score, n_steps: int = 10, plot_evolution: bool = True, clip_max: float = 1.0, clip_min: float = -1.0, **kwargs):
+def run_backwards(model: torch.nn.Module, sde: ItoSDE, x_start: Tensor, device, train_score, n_steps: int = 10, plot_evolution: bool = True):
     """Function to run stochastic differential equation. We assume a deterministic initial distribution p_0."""
     model = model.to(device)
     model.eval()
@@ -31,7 +31,7 @@ def run_backwards(model: torch.nn.Module, sde: ItoSDE, x_start: Tensor, device, 
         axs = axs.ravel()
 
     
-    for idx,time in enumerate(time_grid[:-1]):
+    for idx in range(n_steps):
         
         #Get last location and time
         x = x_traj[idx]
@@ -81,6 +81,5 @@ def run_backwards(model: torch.nn.Module, sde: ItoSDE, x_start: Tensor, device, 
             axs[idx].set_ylim(-2.0,2.0)
             axs[idx].set_title(f"Step={idx}")
             
-    output = torch.stack(x_traj) #.transpose(1,0)
-    #output = torch.clip(output, clip_min, clip_max)
+    output = torch.stack(x_traj)
     return output,time_grid

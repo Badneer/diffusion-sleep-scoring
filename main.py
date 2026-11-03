@@ -51,7 +51,7 @@ def main():
         model, sde, train_loader, optimizer, device=device,
         val_dataloader=val_loader, checkpoint_path=checkpoint_path,
         rolling_checkpoint_path=rolling_checkpoint_path, resume_state=run.resume_state, run_config=config,
-        n_epochs=args.epochs, print_every_batches=10, train_score=False # True if you want to train the score network, False if you want to train the noise network
+        n_epochs=args.epochs, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
     if device == "cuda":
         torch.cuda.synchronize()
@@ -74,7 +74,7 @@ def main():
             plt.close()
 
     x_start = torch.randn(next(iter(train_loader)).shape)
-    trajectory, time_grid = run_backwards(model, sde, x_start, device=device,
+    trajectory, _ = run_backwards(model, sde, x_start, device=device,
                                           train_score=False, n_steps=args.steps,
                                           plot_evolution=False)
 

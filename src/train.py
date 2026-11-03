@@ -30,7 +30,6 @@ def train_diffusion_model(
         optimizer,
         device,
         n_epochs: int,
-        print_every_batches: int,
         train_score: bool = False,
         *,
         val_dataloader: DataLoader,

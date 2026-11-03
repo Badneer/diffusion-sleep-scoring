@@ -38,6 +38,7 @@ def plot_waveform_samples(samples, output_path, title, max_samples=10):
         ax.yaxis.set_major_locator(MultipleLocator(0.5 if grid_step == 0.25 else 4 * grid_step))
         ax.yaxis.set_minor_locator(MultipleLocator(grid_step))
         ax.tick_params(axis="both", which="major", labelsize=9)
+        ax.tick_params(axis="y", which="major", labelleft=True)
         ax.set_axisbelow(True)
         ax.grid(True, which="both", axis="both", linewidth=0.5, alpha=0.4)
     fig.suptitle(f"{title} ({count} samples)")

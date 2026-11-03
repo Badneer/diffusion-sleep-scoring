@@ -106,7 +106,6 @@ class VPSDE(ItoSDE):
 
         """
         assert len(t.shape) == 1, "Time must be 1-dimensional."
-        #assert t.shape[0] == X_0.shape[0]
         beta_t = self._beta(t)
         cond_var_t = 1-torch.exp(-beta_t)
         return cond_var_t

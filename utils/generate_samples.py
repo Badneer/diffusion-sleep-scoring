@@ -1,7 +1,6 @@
 """Generate samples from a saved experiment without retraining."""
 import argparse
 import json
-import math
 import sys
 from pathlib import Path
 
@@ -16,6 +15,7 @@ import torch
 from src.model import FullConnectedScoreModel
 from src.sample import run_backwards
 from src.sde import VPSDE
+from src.visualize import plot_waveform_samples
 
 
 def main():
@@ -23,7 +23,7 @@ def main():
     parser.add_argument("-gen", "--generate", type=Path, required=True,
                         help="Existing experiment result folder")
     parser.add_argument("-s", "--samples", "--n_samples", dest="n_samples", type=int,
-                        default=5, help="Number of samples to generate and plot (default: 5)")
+                        default=10, help="Number of samples to generate and plot (default: 10)")
     parser.add_argument("-st", "--steps", type=int,
                         help="Reverse steps (default: experiment's saved steps)")
     parser.add_argument("--seed", type=int, default=42)
@@ -61,26 +61,16 @@ def main():
         )
     samples = trajectory[-1].numpy()
 
+    output_path = folder / f"generated_samples_st{steps}_seed{args.seed}.png"
     if config["experiment"] in (0, 1, 2):
         fig, ax = plt.subplots()
         ax.scatter(samples[:, 0], samples[:, 1], s=10)
-        ax.set(xlabel="x", ylabel="y", aspect="equal")
+        ax.set(xlim=(-2, 2), ylim=(-2, 2), title="Reverse diffusion samples")
+        fig.savefig(output_path)
+        plt.close(fig)
     else:
-        n_cols = min(4, args.n_samples)
-        n_rows = math.ceil(args.n_samples / n_cols)
-        fig, axes = plt.subplots(n_rows, n_cols, figsize=(4 * n_cols, 2.5 * n_rows),
-                                 squeeze=False)
-        for index, ax in enumerate(axes.flat):
-            if index >= args.n_samples:
-                ax.axis("off")
-                continue
-            ax.plot(samples[index])
-            ax.set(title=f"Sample {index + 1}", xlabel="Sample index", ylabel="Amplitude")
-    fig.suptitle(f"{args.n_samples} generated samples | steps={steps} | seed={args.seed}")
-    fig.tight_layout()
-    output_path = folder / f"generated_samples_st{steps}_seed{args.seed}.png"
-    fig.savefig(output_path)
-    plt.close(fig)
+        plot_waveform_samples(samples, output_path, "Reverse diffusion samples",
+                              max_samples=args.n_samples)
     print(f"Saved {args.n_samples} generated samples to {output_path}")
 
 
