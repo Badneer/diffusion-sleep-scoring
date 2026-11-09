@@ -8,12 +8,15 @@ import pickle
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader, random_split
+from torch.utils.data import DataLoader, TensorDataset, random_split
 
 from .checkpoint import load_training_checkpoint, sde_settings, data_signature, same_signature
 from .data import ManifoldDataset, make_experiment_data
 from .model import FullConnectedScoreModel
 from .sde import VPSDE
+
+CFG_ENABLED = False
+P_UNCOND = 0.1
 
 
 @dataclass
@@ -58,6 +61,15 @@ def prepare_run():
             parser.error("This checkpoint has no main.py run configuration")
         for key in ("samples", "noisy", "experiment", "steps"):
             setattr(args, key, saved_config[key])
+        conditioning = saved_config.get("conditioning", {
+            "cfg_enabled": False, "num_classes": 0, "p_uncond": 0.1})
+        if (conditioning != resume_state.get("conditioning", {
+                "cfg_enabled": False, "num_classes": 0, "p_uncond": 0.1})
+                or conditioning["num_classes"] != (3 if conditioning["cfg_enabled"] else 0)
+                or saved_config["model"].get("num_classes", 0) != conditioning["num_classes"]):
+            parser.error("Checkpoint contains incompatible conditioning settings")
+        args.cfg = conditioning["cfg_enabled"]
+        args.p_uncond = conditioning["p_uncond"]
         if args.epochs is None:
             args.epochs = resume_state["planned_epochs"]
         if args.epochs <= resume_state["completed_epoch"]:
@@ -66,11 +78,17 @@ def prepare_run():
         if output_dir.name != saved_config["run_name"]:
             parser.error("Resume inside the original run folder (keep its folder name unchanged)")
     else:
+        args.cfg = CFG_ENABLED
+        args.p_uncond = P_UNCOND
         for key, default in {"samples": 10000, "noisy": False, "experiment": 0, "steps": 10}.items():
             if not hasattr(args, key):
                 setattr(args, key, default)
         if args.epochs is None:
             args.epochs = 50
+    if not 0 <= args.p_uncond <= 1:
+        parser.error("P_UNCOND (or the saved dropout probability) must be between 0 and 1")
+    if args.cfg and args.experiment != 6:
+        parser.error("CFG_ENABLED=True (or a saved CFG run) requires --experiment 6")
     if args.epochs <= 0:
         parser.error("--epochs must be positive")
     if saved_config is None:
@@ -86,13 +104,19 @@ def prepare_data(run):
     saved_config, resume_state = run.saved_config, run.resume_state
     torch.manual_seed(saved_config["dataset"]["seed"] if saved_config else 42)
 
-    data, dataset_metadata = make_experiment_data(
+    generated = make_experiment_data(
         args.samples, args.experiment, args.noisy, return_metadata=True,
+        return_labels=args.cfg,
     )
+    if args.cfg:
+        data, labels, dataset_metadata = generated
+        dataset = TensorDataset(data, labels)
+    else:
+        data, dataset_metadata = generated
+        dataset = ManifoldDataset(data)
     if saved_config and dataset_metadata != saved_config["dataset"]:
         parser.error("Regenerated dataset metadata differs from the saved run; restore the original data definitions")
 
-    dataset = ManifoldDataset(data)
     train_size = int(0.8 * len(dataset))
     val_size = len(dataset) - train_size
 
@@ -136,9 +160,10 @@ def prepare_model(run, data_dim, *, learning_rate, weight_decay):
         settings = saved_config["model"]
         if settings["class"] != "FullConnectedScoreModel":
             parser.error("Unsupported saved model class")
-        model = FullConnectedScoreModel(settings["data_dim"], settings["hidden_dim"], settings["n_hidden_layers"])
+        model = FullConnectedScoreModel(settings["data_dim"], settings["hidden_dim"], settings["n_hidden_layers"],
+                                        num_classes=settings.get("num_classes", 0))
     else:
-        model = FullConnectedScoreModel(data_dim=data_dim)
+        model = FullConnectedScoreModel(data_dim=data_dim, num_classes=3 if run.args.cfg else 0)
     model = model.to(device)
     optimizer_settings = dict(saved_config["training"]["optimizer"]) if saved_config else {
         "class": "Adam", "lr": learning_rate, "weight_decay": weight_decay,
@@ -161,11 +186,14 @@ def write_run_config(run, dataset_metadata, model, optimizer, sde, train_loader,
     config = {
         **{key: getattr(args, key) for key in ("epochs", "samples", "noisy", "experiment", "steps")},
         "run_name": run_name,
+        "conditioning": {"cfg_enabled": args.cfg, "num_classes": model.num_classes,
+                         "p_uncond": args.p_uncond},
         "dataset": dataset_metadata,
         "sde": sde_settings(sde),
         "model": {
             "class": type(model).__name__, "data_dim": model.output_layer.out_features,
             "hidden_dim": model.input_layer.out_features, "n_hidden_layers": len(model.hidden_layers),
+            "num_classes": model.num_classes,
             "total_parameters": sum(p.numel() for p in model.parameters()),
             "trainable_parameters": sum(p.numel() for p in model.parameters() if p.requires_grad),
         },
@@ -184,6 +212,8 @@ def write_run_config(run, dataset_metadata, model, optimizer, sde, train_loader,
             },
         },
     }
+    if args.cfg:
+        config["training"]["loss_evaluation"]["conditioning"] = "true_labels_without_dropout"
     config_path = output_dir / f"config_{run_name}.json"
     with config_path.open("w") as stream:
         json.dump(config, stream, indent=4)

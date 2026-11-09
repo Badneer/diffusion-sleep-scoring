@@ -27,6 +27,10 @@ class FullConnectedScoreModel(nn.Module):
         if self.num_classes > 0:
             if y is None:
                 condition = x.new_zeros((x.shape[0], self.num_classes))
+            elif y.ndim == 2:
+                if y.shape != (x.shape[0], self.num_classes):
+                    raise ValueError("Condition must have shape (batch_size, num_classes)")
+                condition = y.to(device=x.device, dtype=x.dtype)
             else:
                 condition = F.one_hot(y.to(device=x.device, dtype=torch.long),
                                       num_classes=self.num_classes).to(dtype=x.dtype)

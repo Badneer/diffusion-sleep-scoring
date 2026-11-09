@@ -51,6 +51,7 @@ def main():
         model, sde, train_loader, optimizer, device=device,
         val_dataloader=val_loader, checkpoint_path=checkpoint_path,
         rolling_checkpoint_path=rolling_checkpoint_path, resume_state=run.resume_state, run_config=config,
+        cfg_enabled=args.cfg, p_uncond=args.p_uncond,
         n_epochs=args.epochs, train_score=False # True if you want to train the score network, False if you want to train the noise network
     )
     if device == "cuda":
@@ -65,6 +66,10 @@ def main():
     save_run_results(run, config, losses, val_losses, training_total_seconds)
 
     plot_losses(losses, val_losses, output_dir / "training_loss.png")
+
+    if args.cfg:
+        print(f"Finished CFG training in {output_dir}/; CFG sampling is not implemented.")
+        return
 
     if args.experiment in (0, 1, 2):
         for time in (1.0, 0.5, 0.25, 0.0):

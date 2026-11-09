@@ -2,20 +2,25 @@ import torch
 from pathlib import Path
 from time import perf_counter
 from torch import nn
+from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from .sde import ItoSDE
 from .checkpoint import (atomic_save, data_signature, same_signature, sde_settings,
                          loader_states, restore_loader_states, rng_state, restore_rng_state)
 
-def _evaluate_loss(model, sde, dataloader, loss_function, device, train_score):
+def _evaluate_loss(model, sde, dataloader, loss_function, device, train_score, cfg_enabled=False):
     """Measure either split with fixed weights and BatchNorm running statistics."""
     model.eval()
     total_loss = 0.0
     samples = 0
     with torch.no_grad():
-        for x_inp in dataloader:
+        for batch in dataloader:
+            x_inp, labels = batch if cfg_enabled else (batch, None)
             X_t, noise, score, time = sde.run_forward_random_times(x_inp)
-            model_pred = model(X_t.to(device), time.to(device))
+            if cfg_enabled:
+                model_pred = model(X_t.to(device), time.to(device), labels.to(device))
+            else:
+                model_pred = model(X_t.to(device), time.to(device))
             target = score if train_score else noise
             loss = loss_function(target.to(device), model_pred)
             total_loss += loss.item() * len(x_inp)
@@ -38,8 +43,21 @@ def train_diffusion_model(
         checkpoint_every: int = 1000,
         resume_state=None,
         run_config=None,
+        cfg_enabled: bool = False,
+        p_uncond: float = 0.1,
     ):
     
+    conditioning = {"cfg_enabled": cfg_enabled, "num_classes": getattr(model, "num_classes", 0),
+                    "p_uncond": p_uncond}
+    if not 0 <= p_uncond <= 1:
+        raise ValueError("p_uncond must be between 0 and 1")
+    if conditioning["num_classes"] != (3 if cfg_enabled else 0):
+        raise ValueError("CFG requires num_classes=3; unconditional training requires num_classes=0")
+    if cfg_enabled and train_score:
+        raise ValueError("CFG training requires noise prediction (train_score=False)")
+    if run_config is not None and run_config.get("conditioning", {
+            "cfg_enabled": False, "num_classes": 0, "p_uncond": 0.1}) != conditioning:
+        raise ValueError("Run configuration has incompatible conditioning settings")
     if n_epochs <= 0:
         raise ValueError("n_epochs must be positive")
     if len(dataloader) == 0 or len(val_dataloader) == 0:
@@ -62,6 +80,9 @@ def train_diffusion_model(
     start_epoch = 0
     previous_seconds = 0.0
     if resume_state is not None:
+        if resume_state.get("conditioning", {
+                "cfg_enabled": False, "num_classes": 0, "p_uncond": 0.1}) != conditioning:
+            raise ValueError("Conditioning settings differ from the saved run")
         start_epoch = resume_state["completed_epoch"]
         if n_epochs <= start_epoch:
             raise ValueError("Total target epochs must exceed the checkpoint's completed epoch")
@@ -87,7 +108,8 @@ def train_diffusion_model(
 
     for epoch in range(start_epoch, n_epochs):
         model.train()
-        for x_inp in dataloader:
+        for batch in dataloader:
+            x_inp, labels = batch if cfg_enabled else (batch, None)
             if len(x_inp) == 1:
                 raise ValueError("A singleton training batch cannot be processed by BatchNorm")
             
@@ -104,7 +126,14 @@ def train_diffusion_model(
             time = time.to(device)
             
             #Predict score:
-            model_pred = model(X_t,time)
+            if cfg_enabled:
+                condition = F.one_hot(labels.to(device=device, dtype=torch.long),
+                                      num_classes=model.num_classes).to(dtype=X_t.dtype)
+                drop = torch.rand(len(x_inp), device=device) < p_uncond
+                condition[drop] = 0
+                model_pred = model(X_t, time, condition)
+            else:
+                model_pred = model(X_t,time)
 
             #Compute loss:
             if train_score:
@@ -118,14 +147,15 @@ def train_diffusion_model(
 
         # Both curves evaluate the same end-of-epoch model in the same mode.
         train_losses.append(_evaluate_loss(
-            model, sde, dataloader, loss_function, device, train_score,
+            model, sde, dataloader, loss_function, device, train_score, cfg_enabled,
         ))
         avg_val_loss = _evaluate_loss(
-            model, sde, val_dataloader, loss_function, device, train_score,
+            model, sde, val_dataloader, loss_function, device, train_score, cfg_enabled,
         )
         val_losses.append(avg_val_loss)
+        metric = "conditional validation MSE" if cfg_enabled else "validation MSE"
         print(f"Epoch {epoch + 1}: training MSE = {train_losses[-1]:.6f}, "
-              f"validation MSE = {avg_val_loss:.6f}")
+              f"{metric} = {avg_val_loss:.6f}")
         if avg_val_loss < best_val_loss:
             best_val_loss = avg_val_loss
             best_epoch = epoch + 1
@@ -143,6 +173,7 @@ def train_diffusion_model(
                 "rng_state": rng_state(), "loader_states": loader_states(loaders),
                 "data_signatures": signatures, "sde_settings": sde_settings(sde),
                 "train_score": train_score, "run_config": run_config,
+                "conditioning": conditioning,
                 "training_seconds": previous_seconds + perf_counter() - training_start,
             }, rolling_checkpoint_path)
             print(f"Saved rolling checkpoint after epoch {epoch + 1}: {rolling_checkpoint_path}")

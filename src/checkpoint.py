@@ -40,16 +40,25 @@ def data_signature(loader):
     """Hash actual samples in split order without iterating the shuffled loader."""
     dataset = loader.dataset
     digest = hashlib.sha256()
+    labeled = isinstance(dataset[0], (tuple, list))
     for start in range(0, len(dataset), 1024):
-        batch = torch.stack([dataset[i] for i in range(start, min(start+1024, len(dataset)))]).cpu().contiguous()
-        digest.update(batch.view(torch.uint8).numpy().tobytes())
-    return {"sha256": digest.hexdigest(), "samples": len(dataset),
-            "shape": list(dataset[0].shape), "dtype": str(dataset[0].dtype),
+        items = [dataset[i] for i in range(start, min(start+1024, len(dataset)))]
+        columns = zip(*items) if labeled else (items,)
+        for column in columns:
+            batch = torch.stack(list(column)).cpu().contiguous()
+            digest.update(batch.view(torch.uint8).numpy().tobytes())
+    first = dataset[0][0] if labeled else dataset[0]
+    signature = {"sha256": digest.hexdigest(), "samples": len(dataset),
+            "shape": list(first.shape), "dtype": str(first.dtype),
             "indices": torch.as_tensor(getattr(dataset, "indices", range(len(dataset))), dtype=torch.int64)}
+    if labeled:
+        signature.update(label_shape=list(dataset[0][1].shape), label_dtype=str(dataset[0][1].dtype))
+    return signature
 
 
 def same_signature(first, second):
     return (all(first[key] == second[key] for key in ("sha256", "samples", "shape", "dtype"))
+            and all(first.get(key) == second.get(key) for key in ("label_shape", "label_dtype"))
             and torch.equal(first["indices"], second["indices"]))
 
 
