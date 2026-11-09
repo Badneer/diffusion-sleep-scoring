@@ -68,7 +68,22 @@ def main():
     plot_losses(losses, val_losses, output_dir / "training_loss.png")
 
     if args.cfg:
-        print(f"Finished CFG training in {output_dir}/; CFG sampling is not implemented.")
+        sample_shape = next(iter(train_loader))[0].shape
+        for label, name in ((0, "sine"), (1, "square"), (2, "triangle")):
+            x_start = torch.randn(sample_shape)
+            reverse_noise = torch.randn((args.steps, *sample_shape))
+            labels = torch.full((sample_shape[0],), label, dtype=torch.long)
+            for w in (0, 1, 2, 3):
+                trajectory, _ = run_backwards(
+                    model, sde, x_start, device=device, train_score=False,
+                    n_steps=args.steps, plot_evolution=False,
+                    y=labels, w=w, reverse_noise=reverse_noise,
+                )
+                plot_waveform_samples(
+                    trajectory[-1], output_dir / f"generated_{name}_label{label}_w{w}.png",
+                    f"CFG {name.capitalize()} (label {label}, w={w})",
+                )
+        print(f"Finished CFG sampling: saved all 3 classes at w=0, 1, 2, 3 in {output_dir}/")
         return
 
     if args.experiment in (0, 1, 2):
