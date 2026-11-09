@@ -95,27 +95,44 @@ def make_square_wave_data(n_samples=1000, signal_length=64, square_frequency=Non
     return _finish_waveform(data, noisy, amplitude_min, amplitude_max, return_metadata)
 
 def make_mixed_wave_data(n_samples=1000, signal_length=64, sine_frequency=None, triangular_frequency=None, square_frequency=None, noisy=True,
-                         *, return_metadata=False):
+                         *, return_metadata=False, return_labels=False):
+    """Generate n_samples per waveform type, with or without labels.
+
+    Labels are 0=sine, 1=square, 2=triangle. If metadata is also requested,
+    return (data, labels, metadata); otherwise return (data, labels).
+    """
     sin_wave, sine_amplitude = make_sine_wave_data(n_samples, signal_length, sine_frequency=sine_frequency, noisy=noisy, return_metadata=True)
     triangular_wave, triangular_amplitude = make_triangular_wave_data(n_samples, signal_length, triangular_frequency=triangular_frequency, noisy=noisy, return_metadata=True)
     square_wave, square_amplitude = make_square_wave_data(n_samples, signal_length, square_frequency=square_frequency, noisy=noisy, return_metadata=True)
 
     mixed_data = torch.cat([sin_wave, triangular_wave, square_wave], dim=0)
     # Shuffle the mixed data to ensure randomness
-    mixed_data = mixed_data[torch.randperm(mixed_data.size(0))]
+    permutation = torch.randperm(mixed_data.size(0))
+    mixed_data = mixed_data[permutation]
+    if return_labels:
+        labels = torch.cat([torch.full((n_samples,), label, dtype=torch.long)
+                            for label in (0, 2, 1)])[permutation]
     if return_metadata:
-        return mixed_data, {"sine": sine_amplitude, "triangular": triangular_amplitude,
-                            "square": square_amplitude}
-    return mixed_data
+        metadata = {"sine": sine_amplitude, "triangular": triangular_amplitude,
+                    "square": square_amplitude}
+        return (mixed_data, labels, metadata) if return_labels else (mixed_data, metadata)
+    return (mixed_data, labels) if return_labels else mixed_data
 
 def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
-                         *, return_metadata=False):
+                         *, return_metadata=False, return_labels=False):
     """Generate data, optionally returning (data, JSON-compatible metadata).
 
     The caller controls the random seed; metadata records the current Torch seed.
     Each waveform samples an independent frequency from the shared bounds and
     an amplitude from its family's bounds before data noise.
+
+    return_labels=True requires mixed experiment 6. For mixed data, n_samples
+    is always per waveform type, producing 3 * n_samples rows.
+    Return (data, labels), or (data, labels, metadata) when both options are set.
+    Labels are 0=sine, 1=square, 2=triangle.
     """
+    if return_labels and experiment_selector != 6:
+        raise ValueError('return_labels=True requires experiment_selector=6')
     if experiment_selector == 0:
         x = torch.rand(n_samples)
         y = manifold_func(x)
@@ -152,11 +169,16 @@ def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
         data, amplitude = make_square_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, noisy=noisy, return_metadata=True)
         amplitudes = {"square": amplitude}
     elif experiment_selector == 6:
-        data, amplitudes = make_mixed_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, noisy=noisy, return_metadata=True)
+        mixed = make_mixed_wave_data(n_samples=n_samples, signal_length=SIGNAL_LENGTH, noisy=noisy,
+                                     return_metadata=True, return_labels=return_labels)
+        if return_labels:
+            data, labels, amplitudes = mixed
+        else:
+            data, amplitudes = mixed
     else:
         raise ValueError('Invalid experiment_selector value')
     if not return_metadata:
-        return data
+        return (data, labels) if return_labels else data
 
     names = ("parabola", "double_parabola", "square_boundary",
              "sine", "triangular", "square", "mixed_signals")
@@ -204,4 +226,7 @@ def make_experiment_data(n_samples=10000, experiment_selector=2, noisy=True,
             for signal_type in signal_types
         ]
         metadata["shuffled"] = experiment_selector == 6
-    return data, metadata
+        if return_labels:
+            for signal, label in zip(metadata["signals"], (0, 2, 1)):
+                signal["label"] = label
+    return (data, labels, metadata) if return_labels else (data, metadata)
