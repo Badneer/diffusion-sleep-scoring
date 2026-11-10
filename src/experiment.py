@@ -15,7 +15,7 @@ from .data import ManifoldDataset, make_experiment_data
 from .model import FullConnectedScoreModel
 from .sde import VPSDE
 
-CFG_ENABLED = False
+CFG_ENABLED = True
 P_UNCOND = 0.1
 
 

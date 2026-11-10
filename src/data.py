@@ -1,7 +1,7 @@
 import torch
 from torch.utils.data import Dataset
 
-SIGNAL_LENGTH = 64
+SIGNAL_LENGTH = 128
 
 # Shared continuous frequency range, in cycles per waveform.
 SIGNAL_FREQUENCY_MIN = 1.0

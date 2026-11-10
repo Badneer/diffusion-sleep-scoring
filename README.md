@@ -2,7 +2,7 @@
 
 Minimal, notebook-free implementation of the original score-based diffusion tutorial for the DTU special course on diffusion models for sleep scoring.
 
-**Current scope:** reproduce the tutorial using a 2D manifold (default: noisy square), a variance-preserving SDE, a fully connected noise predictor, training, and reverse-time sampling. This is not yet an EEG sleep-stage classifier.
+**Current scope:** diffusion on 2D geometry and sine, square and triangle waveforms, using a variance-preserving SDE and a fully connected noise predictor. Supports unconditional generation and class-conditioned training/sampling with Classifier-Free Guidance (CFG). This is not yet an EEG sleep-stage classifier.
 
 ## Setup
 
@@ -21,10 +21,19 @@ python main.py
 For a quick smoke test:
 
 ```bash
-python main.py --epochs 1 --samples 256 --steps 3
+python main.py --experiment 6 --epochs 1 --samples 256 --steps 3
 ```
 
-Saved figures and the GIF go to `results/` (ignored by Git). The original architecture notes are in `docs/`.
+Saved figures go to `results/` (ignored by Git); 2D experiments also save a GIF.
+The original architecture notes are in `docs/`. Select experiments with
+`--experiment`: 0 parabola, 1 double parabola, 2 square boundary, 3 sine,
+4 triangle, 5 square, or 6 mixed waveforms. CFG requires experiment 6;
+set `CFG_ENABLED = False` in `src/experiment.py` to run the other experiments.
+
+For experiment 6, `--samples` is the count **per waveform type**, with or without
+labels: `--samples 3000` generates 9,000 waveforms. `SIGNAL_LENGTH` in
+`src/data.py` controls waveform length for training; archived models retain
+their saved input dimension.
 
 Waveform experiments 3-6 now sample an independent amplitude per signal from
 `Uniform(0.5, 1.5)`, before adding data noise. Each signal also gets an independent
@@ -52,6 +61,32 @@ Optimization itself still runs in `model.train()`; its batch losses are not the
 plotted training curve. Older runs recorded training losses during optimization,
 so their training curves use a different measurement procedure.
 
+## Classifier-Free Guidance
+
+Configure new training runs using the constants in `src/experiment.py`:
+
+```python
+CFG_ENABLED = True   # False for unconditional training
+P_UNCOND = 0.1       # Per-sample probability of dropping the condition
+```
+
+With CFG enabled, you must explicitly select `--experiment 6`; any other experiment raises an error.
+Labels are `0=sine`, `1=square`, `2=triangle`. Training replaces independently
+selected one-hot condition rows with zeros and computes one shared MSE against
+the original diffusion noise. Validation uses true labels without dropout and
+reports conditional validation MSE.
+
+After CFG training, sampling saves all three classes at guidance scales
+`w=0, 1, 2, 3`. Noise predictions are combined before conversion to score:
+
+```python
+eps_guided = eps_uncond + w * (eps_cond - eps_uncond)
+```
+
+`w=0` is unconditional, `w=1` uses the ordinary conditional prediction, and
+`w=2` or `w=3` strengthens guidance. Comparisons across scales for a given class
+reuse the same initial Gaussian samples and reverse-process noise.
+
 ## Rolling training checkpoints and resume
 
 Every 1,000 completed epochs and at normal completion, training atomically
@@ -74,6 +109,11 @@ target. Other training arguments are rejected; settings come from the checkpoint
 Keep the original run folder name and data definitions. Regenerated metadata,
 actual data and split indices are checked before continuing. The best-model file
 is restored to the version belonging to the saved checkpoint before training resumes.
+
+CFG checkpoints also save `cfg_enabled`, `num_classes` and `p_uncond`, and data
+fingerprints include labels. Resume restores the saved conditioning settings,
+regardless of the current constants, and rejects inconsistent checkpoint settings.
+Older unconditional checkpoints remain supported.
 
 There is no mid-epoch or signal-handler save. A forced interruption can lose up
 to 999 completed epochs, and no rolling checkpoint exists before the first save.
@@ -124,10 +164,29 @@ python utils/generate_samples.py -gen "results/<experiment-folder>" --samples 12
 ```
 
 `--generate` is an alias for `-gen`; `--n_samples` is an alias for `--samples`.
-Defaults are 5 samples, seed 42, and the step count saved in the experiment config.
+Defaults are 10 samples, seed 42, and the step count saved in the experiment config.
 The image includes every requested sample and is saved in the same experiment
 folder as `generated_samples_st{steps}_seed{seed}.png`. Reusing the same steps and
 seed overwrites that image, even if the sample count changes.
+
+Generate additional sine samples from a **CFG-trained** experiment:
+
+```bash
+python utils/generate_samples.py --generate "results/<experiment-folder>" --samples 100 --label 0 --w 1 --steps 500 --seed 123
+```
+
+Use `--label 1` for square or `--label 2` for triangle. `--w` defaults to 1;
+omit `--label` for unconditional sampling, including from a CFG model. Class
+labels require a conditional checkpoint; an older unconditional mixed model
+cannot target a particular class. The utility loads the saved architecture and
+best-validation weights without retraining.
+
+Conditional plots are named
+`generated_samples_label{label}_w{w}_st{steps}_seed{seed}.png` in the experiment
+folder, with the class and guidance scale in the title. Use the same seed,
+sample count and step count to compare guidance scales with identical random
+inputs; change `--seed` to generate new samples. Every requested waveform is
+plotted. The utility saves a PNG, not a separate array of waveform values.
 
 - `data.png`: original dataset
 - `forward_evolution.png`: eight forward diffusion times
@@ -136,7 +195,11 @@ seed overwrites that image, even if the sample count changes.
 - `score_t_*.png`: learned score fields at four times
 - `reverse_evolution.png`: reverse steps and displacement arrows
 - `generated_samples.png`: final sampled points, or the first 10 generated waveforms in individual subplots
+- `generated_{class}_label{label}_w{w}.png`: CFG samples for each class and guidance scale, up to 10 waveforms per plot
 - `diffusion_model_sampling.gif`: animated reverse trajectory (red = original data, blue = samples)
+
+Score fields, reverse-evolution plots and the GIF apply to 2D experiments 0-2.
+CFG runs save the class/scale plots instead of `generated_samples.png`.
 
 ## Structure
 
@@ -151,11 +214,12 @@ Smoothing affects only the visualization, not saved losses or checkpoint selecti
 
 - `main.py`: single entry point for the tutorial experiment
 - `src/experiment.py`: CLI, fresh/resumed run setup, configuration and result saving
-- `src/data.py`: original 2D data generation and PyTorch dataset
+- `src/data.py`: 2D and waveform generation, optional mixed-waveform labels, and PyTorch dataset
 - `src/sde.py`: ItoSDE and VPSDE
-- `src/model.py`: fully connected score/noise network
-- `src/train.py`: training loop
-- `src/sample.py`: reverse-time SDE sampling
+- `src/model.py`: fully connected score/noise network with optional class conditioning
+- `src/train.py`: unconditional and CFG training, validation and checkpoint saving
+- `src/sample.py`: unconditional and CFG reverse-time SDE sampling
+- `utils/generate_samples.py`: generate and plot samples from saved experiment weights
 - `src/visualize.py`: forward/reverse plots and animated GIF
 - `src/utils.py`: original plot helpers
 - `docs/`: original architecture diagrams
@@ -166,4 +230,8 @@ Explore different continuous input signals (sine, cosine, square, sawtooth, peri
 
 ## Notes
 
-Defaults retain the tutorial's 10,000 samples, 50 epochs, 128 batch size, VPSDE settings, Adam optimizer, and denoiser/noise-prediction objective. Figures are saved rather than displayed as notebook output. A GIF is saved using Matplotlib and Pillow (no notebook or Celluloid needed).
+Training defaults are 10,000 samples (per waveform type for experiment 6), 50 epochs,
+and batch size 128. The VPSDE settings, Adam optimizer and noise-prediction
+objective are retained. With CFG disabled, the default experiment is 0 (parabola)
+and data noise is off unless `--noisy` is supplied. Figures are saved rather than
+displayed as notebook output. Geometry GIFs use Matplotlib and Pillow.
