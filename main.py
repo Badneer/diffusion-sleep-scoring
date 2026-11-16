@@ -82,6 +82,10 @@ def main():
                     n_steps=args.steps, plot_evolution=False,
                     y=labels, w=w, reverse_noise=reverse_noise,
                 )
+                np.save(
+                    generated_dir / f"generated_{name}_label{label}_w{w}.npy",
+                    trajectory[-1].detach().cpu().numpy(),
+                )
                 plot_waveform_samples(
                     trajectory[-1], generated_dir / f"generated_{name}_label{label}_w{w}.png",
                     f"CFG {name.capitalize()} (label {label}, w={w})",
@@ -100,6 +104,9 @@ def main():
     trajectory, _ = run_backwards(model, sde, x_start, device=device,
                                           train_score=False, n_steps=args.steps,
                                           plot_evolution=False)
+
+    np.save(generated_dir / "generated_samples.npy",
+            trajectory[-1].detach().cpu().numpy())
 
     if args.experiment in (0, 1, 2):
         fig, ax = plt.subplots()

@@ -74,11 +74,14 @@ def main():
     samples = trajectory[-1].numpy()
 
     condition_suffix = f"_label{args.label}_w{args.w:g}" if args.label is not None else ""
+
     generated_dir = folder / "generated"
     generated_dir.mkdir(exist_ok=True)
     output_path = generated_dir / f"generated_samples{condition_suffix}_st{steps}_seed{args.seed}.png"
+
     array_path = output_path.with_suffix(".npy")
     np.save(array_path, samples)
+    
     if config["experiment"] in (0, 1, 2):
         fig, ax = plt.subplots()
         ax.scatter(samples[:, 0], samples[:, 1], s=10)
