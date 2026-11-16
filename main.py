@@ -14,6 +14,7 @@ from src.sample import run_backwards
 from src.utils import plot_score_vector_field
 from src.visualize import plot_forward_evolution, plot_reverse_evolution, save_reverse_animation
 from src.visualize import plot_losses, plot_waveform_samples
+from utils.evaluation import evaluate_run
 
 
 def main():
@@ -91,6 +92,8 @@ def main():
                     f"CFG {name.capitalize()} (label {label}, w={w})",
                 )
         print(f"Finished CFG sampling: saved all 3 classes at w=0, 1, 2, 3 in {generated_dir}/")
+        if args.eval:
+            evaluate_run(output_dir)
         return
 
     if args.experiment in (0, 1, 2):
@@ -123,6 +126,8 @@ def main():
         save_reverse_animation(trajectory, data, generated_dir / "diffusion_model_sampling.gif")
 
     print(f"Finished: generated {len(trajectory[-1])} samples in {generated_dir}/")
+    if args.eval:
+        evaluate_run(output_dir)
 
 
 if __name__ == "__main__":

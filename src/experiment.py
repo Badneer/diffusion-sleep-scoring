@@ -46,12 +46,14 @@ def prepare_run():
               "5: Square signal | 6: Mixed signals"),
     )
     parser.add_argument("-st", "--steps", type=int, default=argparse.SUPPRESS)
+    parser.add_argument("--eval", action="store_true",
+                        help="Evaluate the generated waveforms after training (utils/evaluation.py)")
     args = parser.parse_args()
     resume_state = None
     saved_config = None
     if args.resume is not None:
-        if set(vars(args)) - {"epochs", "resume"}:
-            parser.error("With --resume, only --epochs may be supplied; other settings come from the checkpoint")
+        if set(vars(args)) - {"epochs", "resume", "eval"}:
+            parser.error("With --resume, only --epochs and --eval may be supplied; other settings come from the checkpoint")
         try:
             resume_state = load_training_checkpoint(args.resume)
         except (OSError, ValueError, RuntimeError, EOFError, pickle.UnpicklingError) as error:
@@ -91,6 +93,8 @@ def prepare_run():
         parser.error("CFG_ENABLED=True (or a saved CFG run) requires --experiment 6")
     if args.epochs <= 0:
         parser.error("--epochs must be positive")
+    if args.eval and args.experiment not in (3, 4, 5, 6):
+        parser.error("--eval supports waveform experiments 3-6 only")
     if saved_config is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
         suffix = f"noisy_{timestamp}" if args.noisy else timestamp
