@@ -202,6 +202,40 @@ same filename stem in `generated/`.
 Score fields, reverse-evolution plots and the GIF apply to 2D experiments 0-2.
 CFG runs save the class/scale plots instead of `generated_samples.png`.
 
+## Evaluation
+
+`utils/evaluation.py` compares generated waveforms with real ones (experiments 3-6,
+or any arrays shaped `(n_samples, signal_length)`):
+
+```bash
+# after training, evaluate automatically
+python main.py -ex 6 -s 3000 -e 50 -st 100 --eval
+# evaluate an existing run (real data regenerated from its config and checked against it)
+python utils/evaluation.py "results/<experiment-folder>"
+# plain arrays, e.g. future EEG; 3D arrays (n, channels, length) need --channel
+python utils/evaluation.py --real real.npy --labels labels.npy --generated gen_label0_w1_seed1.npy --fs 100
+```
+
+Generated files are read from `generated/`; label, `w`, steps and seed are parsed
+from names such as `generated_samples_label0_w1_st500_seed123.npy`. Each condition
+is compared with real signals of the same label (all real signals when unlabeled).
+Outputs go to `evaluation/`: `metrics.json`, `<condition>_spectra.png` (PSD and
+autocorrelation), `<condition>_statistics.png`, and `cfg_comparison.png` when
+several guidance scales exist. Terminal lines report the mean over seeds.
+
+- **MMD² raw / spectral**: biased RBF-kernel MMD² on waveforms and on FFT power,
+  with median-distance bandwidths from the real reference set of each condition,
+  fixed across guidance scales and seeds. `real` is the same metric between the
+  reference and disjoint real signals of the same count: values near it are good.
+- **diversity**: mean pairwise distance of generated / real signals (≈1 matches the
+  real spread; ≪1 suggests mode collapse; ≫1 usually means noisy samples).
+- **NN**: mean distance to the nearest real reference signal, generated / real
+  (≪1 may indicate copying of training data, ≫1 off-distribution samples).
+
+Without `--fs`, frequencies are in cycles/sample and lags in samples. The reference
+set is drawn from the training dataset (up to `--n-reference 1000` per condition).
+No classifier is used: class proportions of unconditional samples are not estimated.
+
 ## Structure
 
 Replot an existing run without retraining (replaces its `training_loss.png`):
@@ -221,6 +255,7 @@ Smoothing affects only the visualization, not saved losses or checkpoint selecti
 - `src/train.py`: unconditional and CFG training, validation and checkpoint saving
 - `src/sample.py`: unconditional and CFG reverse-time SDE sampling
 - `utils/generate_samples.py`: generate and plot samples from saved experiment weights
+- `utils/evaluation.py`: MMD², PSD, autocorrelation, statistics and diversity of generated signals
 - `src/visualize.py`: forward/reverse plots and animated GIF
 - `src/utils.py`: original plot helpers
 - `docs/`: original architecture diagrams
