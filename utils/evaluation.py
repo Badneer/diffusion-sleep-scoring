@@ -1,12 +1,14 @@
-import torch
+"""Compare generated signals with real signals of shape (n_samples, signal_length)."""
 import sys
 from pathlib import Path
 
 if __package__ in (None, ""):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from src.data import SIGNAL_LENGTH
-from src.data import make_sine_wave_data, make_square_wave_data, make_triangular_wave_data
+import torch
+
+
+# ---------------------------------------------------------------- MMD² (RBF kernel)
 
 def median_bandwidth(x):
     distances = torch.cdist(x, x, p=2)
@@ -15,76 +17,76 @@ def median_bandwidth(x):
     sigma = valid_distances.median().item()
     return sigma
 
+
 def rbf_kernel(x, y, sigma):
-    """
-    Computes the RBF (Radial Basis Function) kernel between two sets of vectors.
-
-    Args:
-        x (torch.Tensor): A tensor of shape (n_samples_x, n_features).
-        y (torch.Tensor): A tensor of shape (n_samples_y, n_features).
-        sigma (float): The bandwidth parameter for the RBF kernel.
-
-    Returns:
-        torch.Tensor: A tensor of shape (n_samples_x, n_samples_y) containing the RBF kernel values.
-    """
-    # Compute the squared Euclidean distance between each pair of points in x and y
     distances = torch.cdist(x, y, p=2)
-    # Compute the RBF kernel
-    rbf = torch.exp(-distances ** 2 / (2 * sigma ** 2))
-    return rbf
+    return torch.exp(-distances ** 2 / (2 * sigma ** 2))
+
 
 def compute_mmd2(x, y, sigma):
+    """Biased (V-statistic) estimate of squared MMD; MMD itself would be its square root."""
     Kxx = rbf_kernel(x, x, sigma)
     Kyy = rbf_kernel(y, y, sigma)
     Kxy = rbf_kernel(x, y, sigma)
+    return (Kxx.mean() + Kyy.mean() - 2 * Kxy.mean()).item()
 
-    mmd2 = Kxx.mean() + Kyy.mean() - 2 * Kxy.mean()
-    return mmd2
 
-# Spectral features extraction function
+# ---------------------------------------------------------------- Spectra
 
 def spectral_features(x):
+    """Power of each one-sided FFT bin, |X_k|² / N²."""
     fft = torch.fft.rfft(x, dim=1)
-    power = torch.abs(fft) ** 2 / x.shape[1] ** 2
-    return power
+    return torch.abs(fft) ** 2 / x.shape[1] ** 2
 
-if __name__ == "__main__":
-    torch.manual_seed(42)
 
-    n = 200
+def power_spectral_density(x, fs=None):
+    """Average one-sided PSD; sum(psd) * (fs / N) equals the mean squared amplitude.
 
-    # Generate synthetic datasets
-    sine_a = make_sine_wave_data(n, SIGNAL_LENGTH, noisy=False)
-    sine_b = make_sine_wave_data(n, SIGNAL_LENGTH, noisy=False)
-    square = make_square_wave_data(n, SIGNAL_LENGTH, noisy=False)
-    triangle = make_triangular_wave_data(n, SIGNAL_LENGTH, noisy=False)
+    Without fs, frequencies are in cycles per sample (fs = 1).
+    """
+    fs = 1.0 if fs is None else fs
+    n = x.shape[1]
+    psd = spectral_features(x) * n / fs
+    psd[:, 1:] *= 2
+    if n % 2 == 0:
+        psd[:, -1] /= 2
+    frequencies = torch.fft.rfftfreq(n, d=1 / fs)
+    return frequencies, psd.mean(dim=0)
 
-    # Compute MMD^2 between different pairs of datasets
-    print("Sine vs Sine:", compute_mmd2(sine_a, sine_b, median_bandwidth(sine_a)))
-    print("Sine vs Square:", compute_mmd2(sine_a, square, median_bandwidth(sine_a)))
-    print("Sine vs Triangle:", compute_mmd2(sine_a, triangle, median_bandwidth(sine_a)))
 
-    # Compute bandwidths for raw and spectral features
-    raw_sigma = median_bandwidth(sine_a)
+# ---------------------------------------------------------------- Autocorrelation
 
-    # Compute spectral features and their bandwidth
-    spectral_sine = spectral_features(sine_a)
-    spectral_sigma = median_bandwidth(spectral_sine)
+def autocorrelation(x, max_lag):
+    """Average per-signal autocorrelation (mean removed, normalized to 1 at lag 0)."""
+    x = x - x.mean(dim=1, keepdim=True)
+    n = x.shape[1]
+    spectrum = torch.fft.rfft(x, n=2 * n, dim=1)
+    autocovariance = torch.fft.irfft(spectrum.abs() ** 2, n=2 * n, dim=1)[:, :max_lag + 1]
+    return (autocovariance / autocovariance[:, :1].clamp_min(1e-12)).mean(dim=0)
 
-    print("Raw bandwidth:", raw_sigma)
-    print("Spectral bandwidth:", spectral_sigma)
 
-    # Compute MMD^2 between spectral features of different datasets
-    sine_a_spectral = spectral_features(sine_a)
-    sine_b_spectral = spectral_features(sine_b)
-    square_spectral = spectral_features(square)
-    triangle_spectral = spectral_features(triangle)
+# ---------------------------------------------------------------- Signal statistics
 
-    print("Spectral Sine vs Sine:",
-        compute_mmd2(sine_a_spectral, sine_b_spectral, spectral_sigma))
+STATISTICS = ("mean", "std", "rms", "min", "max", "peak_to_peak")
 
-    print("Spectral Sine vs Square:",
-        compute_mmd2(sine_a_spectral, square_spectral, spectral_sigma))
 
-    print("Spectral Sine vs Triangle:",
-        compute_mmd2(sine_a_spectral, triangle_spectral, spectral_sigma))
+def signal_statistics(x):
+    minimum, maximum = x.min(dim=1).values, x.max(dim=1).values
+    return {"mean": x.mean(dim=1), "std": x.std(dim=1), "rms": x.square().mean(dim=1).sqrt(),
+            "min": minimum, "max": maximum, "peak_to_peak": maximum - minimum}
+
+
+def summarize_statistics(statistics):
+    return {name: {"mean": values.mean().item(), "std": values.std().item()}
+            for name, values in statistics.items()}
+
+
+# ---------------------------------------------------------------- Diversity
+
+def mean_pairwise_distance(x):
+    n = len(x)
+    return (torch.cdist(x, x).sum() / (n * (n - 1))).item()
+
+
+def mean_nearest_neighbor_distance(x, reference):
+    return torch.cdist(x, reference).min(dim=1).values.mean().item()
