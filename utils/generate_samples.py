@@ -1,4 +1,5 @@
 """Generate samples from a saved experiment without retraining."""
+import numpy as np
 import argparse
 import json
 import sys
@@ -73,6 +74,13 @@ def main():
     samples = trajectory[-1].numpy()
 
     condition_suffix = f"_label{args.label}_w{args.w:g}" if args.label is not None else ""
+    
+    array_path = folder / (
+        f"generated_samples{condition_suffix}_st{steps}_seed{args.seed}.npy"
+    )
+
+    np.save(array_path, samples)
+
     output_path = folder / f"generated_samples{condition_suffix}_st{steps}_seed{args.seed}.png"
     if config["experiment"] in (0, 1, 2):
         fig, ax = plt.subplots()
