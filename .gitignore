@@ -8,3 +8,6 @@ results/
 *.out
 *.err
 hpc_results/
+
+# Ignore data files
+data/
