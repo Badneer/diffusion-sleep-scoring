@@ -67,6 +67,9 @@ def main():
 
     plot_losses(losses, val_losses, output_dir / "training_loss.png")
 
+    generated_dir = output_dir / "generated"
+    generated_dir.mkdir(exist_ok=True)
+
     if args.cfg:
         sample_shape = next(iter(train_loader))[0].shape
         for label, name in ((0, "sine"), (1, "square"), (2, "triangle")):
@@ -80,10 +83,10 @@ def main():
                     y=labels, w=w, reverse_noise=reverse_noise,
                 )
                 plot_waveform_samples(
-                    trajectory[-1], output_dir / f"generated_{name}_label{label}_w{w}.png",
+                    trajectory[-1], generated_dir / f"generated_{name}_label{label}_w{w}.png",
                     f"CFG {name.capitalize()} (label {label}, w={w})",
                 )
-        print(f"Finished CFG sampling: saved all 3 classes at w=0, 1, 2, 3 in {output_dir}/")
+        print(f"Finished CFG sampling: saved all 3 classes at w=0, 1, 2, 3 in {generated_dir}/")
         return
 
     if args.experiment in (0, 1, 2):
@@ -102,17 +105,17 @@ def main():
         fig, ax = plt.subplots()
         ax.scatter(trajectory[-1, :, 0], trajectory[-1, :, 1], s=10)
         ax.set(xlim=(-2, 2), ylim=(-2, 2), title="Reverse diffusion samples")
-        fig.savefig(output_dir / "generated_samples.png")
+        fig.savefig(generated_dir / "generated_samples.png")
         plt.close(fig)
     else:
-        plot_waveform_samples(trajectory[-1], output_dir / "generated_samples.png",
+        plot_waveform_samples(trajectory[-1], generated_dir / "generated_samples.png",
                               "Reverse diffusion samples")
 
     if args.experiment in (0, 1, 2):
-        plot_reverse_evolution(trajectory, output_dir / "reverse_evolution.png")
-        save_reverse_animation(trajectory, data, output_dir / "diffusion_model_sampling.gif")
+        plot_reverse_evolution(trajectory, generated_dir / "reverse_evolution.png")
+        save_reverse_animation(trajectory, data, generated_dir / "diffusion_model_sampling.gif")
 
-    print(f"Finished: generated {len(trajectory[-1])} samples in {output_dir}/")
+    print(f"Finished: generated {len(trajectory[-1])} samples in {generated_dir}/")
 
 
 if __name__ == "__main__":
