@@ -165,8 +165,8 @@ python utils/generate_samples.py -gen "results/<experiment-folder>" --samples 12
 
 `--generate` is an alias for `-gen`; `--n_samples` is an alias for `--samples`.
 Defaults are 10 samples, seed 42, and the step count saved in the experiment config.
-The image includes every requested sample and is saved in the same experiment
-folder as `generated_samples_st{steps}_seed{seed}.png`. Reusing the same steps and
+The image includes every requested sample and is saved in the experiment's
+`generated/` subfolder as `generated_samples_st{steps}_seed{seed}.png`. Reusing the same steps and
 seed overwrites that image, even if the sample count changes.
 
 Generate additional sine samples from a **CFG-trained** experiment:
@@ -183,20 +183,21 @@ best-validation weights without retraining.
 
 Conditional plots are named
 `generated_samples_label{label}_w{w}_st{steps}_seed{seed}.png` in the experiment
-folder, with the class and guidance scale in the title. Use the same seed,
+folder's `generated/` subfolder, with the class and guidance scale in the title. Use the same seed,
 sample count and step count to compare guidance scales with identical random
 inputs; change `--seed` to generate new samples. Every requested waveform is
-plotted. The utility saves a PNG, not a separate array of waveform values.
+plotted. The utility saves a PNG and a NumPy array of waveform values with the
+same filename stem in `generated/`.
 
 - `data.png`: original dataset
 - `forward_evolution.png`: eight forward diffusion times
 - `training_loss.png`: raw training/validation losses, trailing 100-epoch means,
   and a zoom after the first 10% of epochs; the star marks the raw validation minimum
 - `score_t_*.png`: learned score fields at four times
-- `reverse_evolution.png`: reverse steps and displacement arrows
-- `generated_samples.png`: final sampled points, or the first 10 generated waveforms in individual subplots
-- `generated_{class}_label{label}_w{w}.png`: CFG samples for each class and guidance scale, up to 10 waveforms per plot
-- `diffusion_model_sampling.gif`: animated reverse trajectory (red = original data, blue = samples)
+- `generated/reverse_evolution.png`: reverse steps and displacement arrows
+- `generated/generated_samples.png`: final sampled points, or the first 10 generated waveforms in individual subplots
+- `generated/generated_{class}_label{label}_w{w}.png`: CFG samples for each class and guidance scale, up to 10 waveforms per plot
+- `generated/diffusion_model_sampling.gif`: animated reverse trajectory (red = original data, blue = samples)
 
 Score fields, reverse-evolution plots and the GIF apply to 2D experiments 0-2.
 CFG runs save the class/scale plots instead of `generated_samples.png`.
