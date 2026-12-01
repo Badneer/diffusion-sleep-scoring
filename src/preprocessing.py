@@ -71,16 +71,6 @@ def find_recording_pairs():
     return pairs
 
 def split_recordings(pairs):
-    # ==================== Checking for correct number of recordings per cohort
-    expected_count = sum(SPLIT_COUNTS[cohort].values())
-
-    if len(cohort_pairs) != expected_count:
-        raise ValueError(
-            f"Cohort {cohort}: expected {expected_count} recordings, "
-            f"found {len(cohort_pairs)}"
-        )
-
-    # ==================== Implementing split
     rng = np.random.default_rng(SPLIT_SEED)
 
     splits = {
@@ -91,10 +81,19 @@ def split_recordings(pairs):
 
     for cohort in COHORTS:
         cohort_pairs = []
+
         for pair in pairs:
             if pair["cohort"] == cohort:
                 cohort_pairs.append(pair)
-        
+
+        expected_count = sum(SPLIT_COUNTS[cohort].values())
+
+        if len(cohort_pairs) != expected_count:
+            raise ValueError(
+                f"Cohort {cohort}: expected {expected_count} recordings, "
+                f"found {len(cohort_pairs)}"
+            )
+
         rng.shuffle(cohort_pairs)
 
         train_end = SPLIT_COUNTS[cohort]["train"]
@@ -102,8 +101,11 @@ def split_recordings(pairs):
         test_end = validation_end + SPLIT_COUNTS[cohort]["test"]
 
         splits["train"].extend(cohort_pairs[:train_end])
-        splits["validation"].extend(cohort_pairs[train_end:validation_end])
+        splits["validation"].extend(
+            cohort_pairs[train_end:validation_end]
+        )
         splits["test"].extend(cohort_pairs[validation_end:test_end])
+
     return splits
 
 def select_epochs(scoring_file):
@@ -160,7 +162,12 @@ def load_split(pairs):
     epoch_index_batches = []
 
     for pair in pairs:
+        print(f"Loading {pair['recording']}...", flush=True)
         epochs, labels, epoch_indices = load_recording(pair)
+        print(
+            f"  Retained epochs: {len(labels)} | Shape: {epochs.shape}",
+            flush=True,
+        )
 
         epoch_batches.append(epochs)
         label_batches.append(labels)
@@ -205,6 +212,7 @@ def save_split(output_dir, split_name, epochs, labels, recording_ids, epoch_indi
         recording_ids=recording_ids,
         epoch_indices=epoch_indices,
     )
+    print(f"Saved: {output_file}", flush=True)
 
 def save_manifest(output_dir, splits):
     recording_splits = {}
