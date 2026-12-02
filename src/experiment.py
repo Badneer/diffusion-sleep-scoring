@@ -11,7 +11,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset, random_split
 
 from .checkpoint import load_training_checkpoint, sde_settings, data_signature, same_signature
-from .data import ManifoldDataset, make_experiment_data
+from .synthetic_data import ManifoldDataset, make_experiment_data
 from .model import FullConnectedScoreModel
 from .sde import VPSDE
 
