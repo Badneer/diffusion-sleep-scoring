@@ -12,6 +12,7 @@ from torch.utils.data import DataLoader, TensorDataset, random_split
 
 from .checkpoint import load_training_checkpoint, sde_settings, data_signature, same_signature
 from .synthetic_data import ManifoldDataset, make_experiment_data
+from .data import create_dataloaders
 from .model import FullConnectedScoreModel
 from .sde import VPSDE
 
@@ -40,12 +41,18 @@ def prepare_run():
     parser.add_argument("-n", "--noisy", action="store_true", default=argparse.SUPPRESS, help="Add noise to the data")
     parser.add_argument(
         "-ex", "--experiment", "-experiment", type=int,
-        choices=(0, 1, 2, 3, 4, 5, 6), default=argparse.SUPPRESS,
+        choices=(0, 1, 2, 3, 4, 5, 6, 7), default=argparse.SUPPRESS,
         help=("0: Parabola | 1: Double Parabola | 2: Square Parabola | "
               "3: Sinusoidal signal | 4: Triangular signal | "
-              "5: Square signal | 6: Mixed signals"),
+              "5: Square signal | 6: Mixed signals | 7: SleepyRat Monochannel"),
     )
     parser.add_argument("-st", "--steps", type=int, default=argparse.SUPPRESS)
+    parser.add_argument(
+        "--channel",
+        choices=("EEG1", "EEG2", "EMG"),
+        default=argparse.SUPPRESS,
+        help="Single Channel used for SleepyRat experiment 7",
+    )
     args = parser.parse_args()
     resume_state = None
     saved_config = None
@@ -61,6 +68,8 @@ def prepare_run():
             parser.error("This checkpoint has no main.py run configuration")
         for key in ("samples", "noisy", "experiment", "steps"):
             setattr(args, key, saved_config[key])
+        if args.experiment == 7:
+            args.channel = saved_config["channel"]
         conditioning = saved_config.get("conditioning", {
             "cfg_enabled": False, "num_classes": 0, "p_uncond": 0.1})
         if (conditioning != resume_state.get("conditioning", {
@@ -80,34 +89,156 @@ def prepare_run():
     else:
         args.cfg = CFG_ENABLED
         args.p_uncond = P_UNCOND
-        for key, default in {"samples": 10000, "noisy": False, "experiment": 0, "steps": 10}.items():
+
+        if getattr(args, "experiment", None) == 7:
+            if hasattr(args, "samples"):
+                parser.error(
+                    "--samples applies to synthetic experiments. "
+                    "Experiment 7 uses the saved SleepyRat splits."
+                )
+
+        for key, default in {
+            "samples": 10000,
+            "noisy": False,
+            "experiment": 0,
+            "steps": 10,
+        }.items():
             if not hasattr(args, key):
                 setattr(args, key, default)
+
+        if args.experiment == 7:
+            args.samples = None
+            args.channel = getattr(args, "channel", "EEG1")
+        elif hasattr(args, "channel"):
+            parser.error("--channel is only supported for experiment 7")
+
         if args.epochs is None:
             args.epochs = 50
     if not 0 <= args.p_uncond <= 1:
         parser.error("P_UNCOND (or the saved dropout probability) must be between 0 and 1")
-    if args.cfg and args.experiment != 6:
-        parser.error("CFG_ENABLED=True (or a saved CFG run) requires --experiment 6")
+    if args.cfg and args.experiment not in (6, 7):
+        parser.error(
+            "CFG_ENABLED=True (or a saved CFG run) "
+            "requires --experiment 6 or 7"
+        )
     if args.epochs <= 0:
         parser.error("--epochs must be positive")
     if saved_config is None:
         timestamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
-        suffix = f"noisy_{timestamp}" if args.noisy else timestamp
-        output_dir = Path("results/") / f"ex_{args.experiment}_s{args.samples}_e{args.epochs}_st{args.steps}_{suffix}"
+
+        if args.experiment == 7:
+            run_name = (
+                f"ex_7_{args.channel}"
+                f"_e{args.epochs}_st{args.steps}_{timestamp}"
+            )
+        else:
+            suffix = f"noisy_{timestamp}" if args.noisy else timestamp
+            run_name = (
+                f"ex_{args.experiment}_s{args.samples}"
+                f"_e{args.epochs}_st{args.steps}_{suffix}"
+            )
+
+        output_dir = Path("results") / run_name
         output_dir.mkdir(parents=True, exist_ok=False)
+
     return ExperimentRun(args, parser, output_dir, resume_state)
 
+def prepare_sleepyrat_data(run):
+    args = run.args
+
+    normalized_dir = (
+        Path(__file__).resolve().parent.parent
+        / "data"
+        / "normalized"
+    )
+
+    channel_to_index = {
+        "EEG1": 0,
+        "EEG2": 1,
+        "EMG": 2,
+    }
+
+    channel_index = channel_to_index[args.channel]
+
+    batch_size = (
+        run.saved_config["training"]["batch_size"]
+        if run.saved_config is not None
+        else 128
+    )
+
+    train_loader, val_loader = create_dataloaders(
+        normalized_dir,
+        batch_size=batch_size,
+        channel_indices=(channel_index,),
+    )
+
+    manifest_path = normalized_dir / "preprocessing_manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+
+    with np.load(
+        normalized_dir / "normalization_stats.npz",
+        allow_pickle=False,
+    ) as stats:
+        channel_mean = float(stats["mean"][0, channel_index, 0])
+        channel_std = float(stats["std"][0, channel_index, 0])
+
+    dataset_metadata = {
+        "category": "signal",
+        "type": "sleepyrat",
+        "seed": 42,
+        "channel": args.channel,
+        "channel_index": channel_index,
+        "sampling_rate_hz": manifest["sampling_rate_hz"],
+        "epoch_seconds": manifest["epoch_seconds"],
+        "signal_length": manifest["samples_per_epoch"],
+        "data_dim": manifest["samples_per_epoch"],
+        "label_to_id": manifest["label_to_id"],
+        "train_samples": len(train_loader.dataset),
+        "validation_samples": len(val_loader.dataset),
+        "preprocessing": manifest,
+        "normalization": {
+            "mean": channel_mean,
+            "std": channel_std,
+            "fit_data": "retained training epochs only",
+        },
+    }
+
+    if run.saved_config is not None:
+        if dataset_metadata != run.saved_config["dataset"]:
+            run.parser.error(
+                "SleepyRat dataset metadata differs from the saved run"
+            )
+
+    if run.resume_state is not None:
+        for name, loader in (
+            ("training", train_loader),
+            ("validation", val_loader),
+        ):
+            current_signature = data_signature(loader)
+            saved_signature = run.resume_state["data_signatures"][name]
+
+            if not same_signature(current_signature, saved_signature):
+                run.parser.error(
+                    f"SleepyRat {name} data differs from the saved run"
+                )
+
+    preview_data = train_loader.dataset.epochs[:256].flatten(start_dim=1)
+
+    return preview_data, dataset_metadata, train_loader, val_loader
 
 def prepare_data(run):
     args, parser = run.args, run.parser
     saved_config, resume_state = run.saved_config, run.resume_state
     torch.manual_seed(saved_config["dataset"]["seed"] if saved_config else 42)
 
+    if args.experiment == 7:
+        return prepare_sleepyrat_data(run)
+
     generated = make_experiment_data(
         args.samples, args.experiment, args.noisy, return_metadata=True,
         return_labels=args.cfg,
     )
+
     if args.cfg:
         data, labels, dataset_metadata = generated
         dataset = TensorDataset(data, labels)
@@ -149,6 +280,8 @@ def prepare_sde(run):
     elif args.experiment in (0, 1, 2):
         sde = VPSDE(T_max=1, beta_min=0.01, beta_max=2.0)
     elif args.experiment in (3, 4, 5, 6):
+        sde = VPSDE(T_max=1, beta_min=0.01, beta_max=20.0)
+    elif args.experiment == 7:
         sde = VPSDE(T_max=1, beta_min=0.01, beta_max=20.0)
     return sde
 
@@ -204,7 +337,8 @@ def write_run_config(run, dataset_metadata, model, optimizer, sde, train_loader,
             "batch_size": batch_size, "optimizer": {"class": "Adam", **optimizer.defaults},
             "train_samples": train_size, "validation_samples": val_size,
             "completed_epochs": resume_state["completed_epoch"] if resume_state else 0,
-            "status": "running", "checkpoint_every": 1000,
+            "status": "running",
+            "checkpoint_every": 1 if args.experiment == 7 else 1000,
             "rolling_checkpoint": rolling_checkpoint_path.name,
             "loss_evaluation": {
                 "model_mode": "eval", "timing": "end_of_epoch", "metric": "mean_squared_error",
@@ -212,6 +346,8 @@ def write_run_config(run, dataset_metadata, model, optimizer, sde, train_loader,
             },
         },
     }
+    if args.experiment == 7:
+        config["channel"] = args.channel
     if args.cfg:
         config["training"]["loss_evaluation"]["conditioning"] = "true_labels_without_dropout"
     config_path = output_dir / f"config_{run_name}.json"

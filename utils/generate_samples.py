@@ -10,6 +10,7 @@ if __package__ in (None, ""):
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
+import numpy as np
 import torch
 
 from src.model import FullConnectedScoreModel
@@ -27,8 +28,16 @@ def main():
     parser.add_argument("-st", "--steps", type=int,
                         help="Reverse steps (default: experiment's saved steps)")
     parser.add_argument("--seed", type=int, default=42)
-    parser.add_argument("--label", type=int, choices=(0, 1, 2),
-                        help="CFG class: 0=sine, 1=square, 2=triangle (omit for unconditional sampling)")
+    parser.add_argument(
+        "--label",
+        type=int,
+        choices=(0, 1, 2),
+        help=(
+            "Experiment 6: 0=sine, 1=square, 2=triangle. "
+            "Experiment 7: 0=Wake, 1=NREM, 2=REM. "
+            "Omit for unconditional sampling."
+        ),
+    )
     parser.add_argument("--w", type=float, default=1.0,
                         help="CFG guidance scale: 0=unconditional, 1=conditional (default: 1)")
     args = parser.parse_args()
@@ -84,11 +93,60 @@ def main():
         plt.close(fig)
     else:
         title = "Reverse diffusion samples"
+
         if args.label is not None:
-            name = ("Sine", "Square", "Triangle")[args.label]
+            if config["experiment"] == 7:
+                class_names = ("Wake", "NREM", "REM")
+            else:
+                class_names = ("Sine", "Square", "Triangle")
+
+            name = class_names[args.label]
             title = f"CFG {name} (label {args.label}, w={args.w:g})"
-        plot_waveform_samples(samples, output_path, title,
-                              max_samples=args.n_samples)
+
+        if config["experiment"] == 7:
+            title += f" | {config['channel']}"
+
+        plot_waveform_samples(
+            samples,
+            output_path,
+            title,
+            max_samples=args.n_samples,
+        )
+
+    if config["experiment"] == 7:
+        samples_standardized = samples[:, None, :]
+
+        normalization = config["dataset"]["normalization"]
+
+        samples_microvolts = (
+            samples_standardized * normalization["std"]
+            + normalization["mean"]
+        )
+
+        requested_labels = np.full(
+            args.n_samples,
+            args.label if args.label is not None else -1,
+            dtype=np.int64,
+        )
+
+        array_path = output_path.with_suffix(".npz")
+
+        np.savez(
+            array_path,
+            samples_standardized=samples_standardized,
+            samples_microvolts=samples_microvolts,
+            requested_labels=requested_labels,
+            channel=np.asarray(config["channel"]),
+            sampling_rate_hz=np.asarray(
+                config["dataset"]["sampling_rate_hz"]
+            ),
+            guidance_scale=np.asarray(args.w),
+            seed=np.asarray(args.seed),
+            sampling_steps=np.asarray(steps),
+        )
+
+        print(f"Saved generated arrays to {array_path}")
+        
     print(f"Saved {args.n_samples} generated samples to {output_path}")
 
 

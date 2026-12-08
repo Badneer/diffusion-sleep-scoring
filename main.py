@@ -29,7 +29,19 @@ def main():
         fig.savefig(output_dir / "data.png")
         plt.close(fig)
     else:
-        plot_waveform_samples(data, output_dir / "data.png", "Example waveforms")
+        plot_waveform_samples(
+            data,
+            output_dir / "data.png",
+            "Example waveforms",
+            sampling_rate=(
+                dataset_metadata["sampling_rate_hz"]
+                if args.experiment == 7 else None
+            ),
+            y_label=(
+                "Standardized amplitude (z-score)"
+                if args.experiment == 7 else "Amplitude"
+            ),
+        )
 
     sde = prepare_sde(run)
     plot_forward_evolution(data, sde, output_dir / "forward_evolution.png", experiment=args.experiment)
@@ -52,7 +64,8 @@ def main():
         val_dataloader=val_loader, checkpoint_path=checkpoint_path,
         rolling_checkpoint_path=rolling_checkpoint_path, resume_state=run.resume_state, run_config=config,
         cfg_enabled=args.cfg, p_uncond=args.p_uncond,
-        n_epochs=args.epochs, train_score=False # True if you want to train the score network, False if you want to train the noise network
+        n_epochs=args.epochs, train_score=False, # True if you want to train the score network, False if you want to train the noise network
+        checkpoint_every=1 if args.experiment == 7 else 1000
     )
     if device == "cuda":
         torch.cuda.synchronize()
@@ -71,8 +84,22 @@ def main():
     generated_dir.mkdir(exist_ok=True)
 
     if args.cfg:
+        if args.experiment == 7:
+            class_names = (
+                (0, "wake"),
+                (1, "nrem"),
+                (2, "rem"),
+            )
+        else:
+            class_names = (
+                (0, "sine"),
+                (1, "square"),
+                (2, "triangle"),
+            )
+
         sample_shape = next(iter(train_loader))[0].shape
-        for label, name in ((0, "sine"), (1, "square"), (2, "triangle")):
+
+        for label, name in class_names:
             x_start = torch.randn(sample_shape)
             reverse_noise = torch.randn((args.steps, *sample_shape))
             labels = torch.full((sample_shape[0],), label, dtype=torch.long)
@@ -82,9 +109,45 @@ def main():
                     n_steps=args.steps, plot_evolution=False,
                     y=labels, w=w, reverse_noise=reverse_noise,
                 )
+                if args.experiment == 7:
+                    samples_standardized = (
+                        trajectory[-1].numpy()[:, None, :]
+                    )
+
+                    normalization = config["dataset"]["normalization"]
+
+                    samples_microvolts = (
+                        samples_standardized * normalization["std"]
+                        + normalization["mean"]
+                    )
+
+                    array_path = generated_dir / (
+                        f"generated_{name}_label{label}_w{w}"
+                        f"_st{args.steps}.npz"
+                    )
+
+                    np.savez(
+                        array_path,
+                        samples_standardized=samples_standardized,
+                        samples_microvolts=samples_microvolts,
+                        requested_labels=labels.numpy(),
+                        channel=np.asarray(args.channel),
+                        sampling_rate_hz=np.asarray(
+                            config["dataset"]["sampling_rate_hz"]
+                        ),
+                        guidance_scale=np.asarray(w),
+                    )
                 plot_waveform_samples(
                     trajectory[-1], generated_dir / f"generated_{name}_label{label}_w{w}.png",
                     f"CFG {name.capitalize()} (label {label}, w={w})",
+                    sampling_rate=(
+                        dataset_metadata["sampling_rate_hz"]
+                        if args.experiment == 7 else None
+                    ),
+                    y_label=(
+                        "Standardized amplitude (z-score)"
+                        if args.experiment == 7 else "Amplitude"
+                    ),
                 )
         print(f"Finished CFG sampling: saved all 3 classes at w=0, 1, 2, 3 in {generated_dir}/")
         return
