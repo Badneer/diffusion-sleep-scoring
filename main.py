@@ -145,7 +145,7 @@ def main():
                         if args.experiment == 7 else None
                     ),
                     y_label=(
-                        "Standardized amplitude (z-score)"
+                        "Standardized amplitude"
                         if args.experiment == 7 else "Amplitude"
                     ),
                 )
