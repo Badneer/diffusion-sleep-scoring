@@ -9,7 +9,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 
-COHORTS = ("A", "B", "D")
+COHORTS = ("A", "B")
 
 
 def find_recording_pairs():

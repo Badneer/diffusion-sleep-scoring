@@ -10,7 +10,7 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 DATA_DIR = PROJECT_ROOT / "data"
 
-COHORTS = ("A", "B", "D")
+COHORTS = ("A", "B")
 CHANNEL_NAMES = ["EEG1", "EEG2", "EMG"]
 SAMPLING_RATE = 128  # Hz
 EPOCH_SECONDS = 4 # seconds
@@ -20,7 +20,6 @@ SPLIT_SEED = 42
 SPLIT_COUNTS = {
     "A": {"train": 2, "validation": 1, "test": 1},
     "B": {"train": 2, "validation": 1, "test": 1},
-    "D": {"train": 4, "validation": 1, "test": 1},
 }
 
 LABEL_TO_ID = {
@@ -238,7 +237,7 @@ def save_manifest(output_dir, splits):
         "selection_rule": "Both experts agree on w, n or r",
         "normalization": {
             "method": "per-channel standardization",
-            "fit_data": "retained training epochs from A+B+D",
+            "fit_data": "retained training epochs from A+B",
             "reduction_axes": [0, 2],
             "std_ddof": 0,
             "statistics_file": "normalization_stats.npz",
@@ -254,7 +253,7 @@ def main():
     pairs = find_recording_pairs()
     splits = split_recordings(pairs)
 
-    output_dir = DATA_DIR / "normalized"
+    output_dir = DATA_DIR / "normalized_AB"
     output_dir.mkdir(parents=True, exist_ok=True)
 
     (

@@ -146,11 +146,8 @@ def prepare_run():
 def prepare_sleepyrat_data(run):
     args = run.args
 
-    normalized_dir = (
-        Path(__file__).resolve().parent.parent
-        / "data"
-        / "normalized"
-    )
+    data_dir = Path(__file__).resolve().parent.parent / "data"
+    normalized_dir = data_dir / "normalized_AB"
 
     channel_to_index = {
         "EEG1": 0,

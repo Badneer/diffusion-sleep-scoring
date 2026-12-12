@@ -157,6 +157,26 @@ because their normalized projection is undefined.
 
 ## Generated outputs
 
+Compare a conditional SleepyRat generated `.npz` file against real validation
+epochs of the same channel and sleep stage:
+
+```bash
+python utils/plot_psd.py results/<run>/generated/generated_rem_label2_w1_st500.npz
+```
+
+Add `--all-guidance` to overlay all saved guidance scales for the same stage,
+sampling steps and seed on one plot. The `w=0` curve is labeled unconditional;
+the real reference still contains only the requested sleep stage.
+
+This saves a PSD figure and its numeric arrays next to the generated file.
+Each curve is the point-wise median across epochs; shading shows the 10th–90th
+percentiles, as in [Vetter et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC11573898/).
+PSDs use a full-epoch FFT without smoothing or detrending, in µV²/Hz, with DC
+omitted from the logarithmic plot. Real epochs are converted back to µV using
+the training normalization statistics. The default reference is validation;
+use `--split test` for final evaluation. This is a distribution comparison,
+not a scalar score or a confidence interval.
+
 Generate new samples from a saved experiment without retraining:
 
 ```bash

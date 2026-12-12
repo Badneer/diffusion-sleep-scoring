@@ -52,7 +52,7 @@ def count_labels(scoring_file):
     return counts, kept_stages, expert_1_clean, expert_2_clean
 
 
-COHORTS = ("A", "B", "D")
+COHORTS = ("A", "B")
 
 results = []
 
@@ -159,7 +159,7 @@ for category, label in category_names.items():
         for previous, current in zip(bottom, percentages)
     ]
 
-ax.set_title("SleepyRat A+B+D: label filtering")
+ax.set_title("SleepyRat A+B: label filtering")
 ax.set_xlabel("Cohort")
 ax.set_ylabel("Percentage of all epochs (%)")
 ax.set_ylim(0, 100)
@@ -172,7 +172,7 @@ ax.legend(
 
 fig.tight_layout()
 
-output_dir = PROJECT_ROOT / "results" / "label_review_ABD"
+output_dir = PROJECT_ROOT / "results" / "label_review_AB"
 output_dir.mkdir(parents=True, exist_ok=True)
 
 output_file = output_dir / "cohort_retention.png"
@@ -229,7 +229,7 @@ for position, result in enumerate(results):
         fontsize=9,
     )
 
-ax.set_title("SleepyRat A+B+D: label filtering by recording")
+ax.set_title("SleepyRat A+B: label filtering by recording")
 ax.set_xlabel("Recording")
 ax.set_ylabel("Percentage of all epochs (%)")
 ax.set_ylim(0, 100)
@@ -314,7 +314,7 @@ for expert_number, (ax, expert_key) in enumerate(
 
 axes[0].set_ylabel("Retained / clean labels of reference expert (%)")
 
-fig.suptitle("SleepyRat A+B+D: retention by sleep stage")
+fig.suptitle("SleepyRat A+B: retention by sleep stage")
 
 fig.tight_layout(rect=(0, 0.07, 1, 0.94))
 
@@ -348,7 +348,7 @@ ax.pie(
 )
 
 ax.set_title(
-    "SleepyRat A+B+D: retained epochs by sleep stage\n"
+    "SleepyRat A+B: retained epochs by sleep stage\n"
     "Only expert agreement: w/w, n/n, r/r"
 )
 ax.set_aspect("equal")
