@@ -70,15 +70,13 @@ def main():
     if device == "cuda":
         torch.cuda.synchronize()
     training_total_seconds = previous_seconds + perf_counter() - training_start
-    best_epoch = int(np.argmin(val_losses)) + 1
-    best_val_loss = val_losses[best_epoch - 1]
-    print(f"Best validation MSE: {best_val_loss:.6f} at epoch {best_epoch}")
     model.load_state_dict(torch.load(checkpoint_path, map_location=device, weights_only=True))
     model.eval()
 
     save_run_results(run, config, losses, val_losses, training_total_seconds)
 
-    plot_losses(losses, val_losses, output_dir / "training_loss.png")
+    plot_losses(losses, val_losses, output_dir / "training_loss.png",
+                selection_window=config["training"]["selection_window"])
 
     generated_dir = output_dir / "generated"
     generated_dir.mkdir(exist_ok=True)

@@ -7,6 +7,8 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.ticker import MultipleLocator, MaxNLocator
 import torch
 
+from .checkpoint import VALIDATION_WINDOW, best_validation
+
 
 def plot_waveform_samples(
     samples,
@@ -65,18 +67,22 @@ def plot_waveform_samples(
     plt.close(fig)
 
 
-def plot_losses(train_losses, val_losses, output_path, window=100):
+def plot_losses(train_losses, val_losses, output_path, window=None,
+                selection_window=VALIDATION_WINDOW):
     """Show raw epoch losses and their trailing means, with a late-training zoom."""
     train_losses = np.asarray(train_losses, dtype=float)
     val_losses = np.asarray(val_losses, dtype=float)
     if (train_losses.ndim != 1 or val_losses.ndim != 1
             or len(train_losses) == 0 or len(train_losses) != len(val_losses)):
         raise ValueError("Loss histories must be nonempty 1D arrays of equal length")
+    if window is None:
+        window = selection_window if selection_window > 1 else min(100, max(1, len(train_losses) // 10))
     if window < 1:
         raise ValueError("The smoothing window must be positive")
-    window = min(window, max(1, len(train_losses) // 10))
+    window = min(window, len(train_losses))
     epochs = np.arange(1, len(train_losses) + 1)
-    best_index = int(np.argmin(val_losses))
+    best_epoch, score = best_validation(val_losses, selection_window)
+    metric = f"{min(selection_window, best_epoch)}-epoch mean validation MSE"
     zoom_start = len(train_losses) // 10
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))
     for ax, start, title in zip(axes, (0, zoom_start),
@@ -88,13 +94,13 @@ def plot_losses(train_losses, val_losses, output_path, window=100):
             visible = epochs[window - 1:] >= epochs[start]
             ax.plot(epochs[window - 1:][visible], smooth[visible], color=color,
                     linewidth=1.6, label=label)
-        if best_index >= start:
-            ax.scatter(best_index + 1, val_losses[best_index], color="tab:red",
-                       marker="*", s=120, zorder=3, label="Best raw validation")
+        if best_epoch > start:
+            ax.scatter(best_epoch, score, color="tab:red",
+                       marker="*", s=120, zorder=3, label="Selected checkpoint")
         ax.set(title=title, xlabel="Epoch", ylabel="Mean squared error")
         ax.grid(alpha=0.25)
         ax.legend()
-    fig.suptitle(f"Best validation: {val_losses[best_index]:.6f} at epoch {best_index + 1}\n"
+    fig.suptitle(f"Selected epoch {best_epoch} | {metric} = {score:.6f}\n"
                  f"Faint: raw epoch losses | Solid: trailing {window}-epoch mean")
     fig.tight_layout()
     fig.savefig(output_path, dpi=150)

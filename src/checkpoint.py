@@ -1,9 +1,31 @@
 """Atomic checkpoint files and the state needed to resume an epoch boundary."""
 import hashlib
+from math import fsum
 import os
 from pathlib import Path
 
 import torch
+
+VALIDATION_WINDOW = 20
+
+
+def selection_window(resume_state):
+    # Older checkpoints retained only the raw minimum and latest weights.
+    return VALIDATION_WINDOW if resume_state is None else resume_state.get("selection_window", 1)
+
+
+def validation_mean(losses, epoch, window):
+    """Trailing mean ending at a one-based epoch."""
+    width = min(window, epoch)
+    return fsum(losses[epoch - width:epoch]) / width
+
+
+def best_validation(losses, window):
+    """Select the earliest minimum over full windows, or the latest short-run epoch."""
+    first = min(window, len(losses))
+    score, epoch = min((validation_mean(losses, end, window), end)
+                       for end in range(first, len(losses) + 1))
+    return epoch, score
 
 
 def atomic_save(state, path):
@@ -30,8 +52,9 @@ def load_training_checkpoint(path):
     epoch = state["completed_epoch"]
     if (not isinstance(epoch, int) or epoch < 1 or state["planned_epochs"] < epoch
             or len(state["train_losses"]) != epoch or len(state["val_losses"]) != epoch
-            or not 1 <= state["best_epoch"] <= epoch
-            or state["best_val_loss"] != min(state["val_losses"])):
+            or selection_window(state) < 1
+            or (state["best_epoch"], state["best_val_loss"]) != best_validation(
+                state["val_losses"], selection_window(state))):
         raise ValueError("Checkpoint contains inconsistent epoch or loss history")
     return state
 

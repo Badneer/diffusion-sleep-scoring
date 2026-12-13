@@ -6,6 +6,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from .sde import ItoSDE
 from .checkpoint import (atomic_save, data_signature, same_signature, sde_settings,
+                         selection_window, validation_mean,
                          loader_states, restore_loader_states, rng_state, restore_rng_state)
 
 def _evaluate_loss(model, sde, dataloader, loss_function, device, train_score, cfg_enabled=False):
@@ -74,6 +75,7 @@ def train_diffusion_model(
     loss_function = nn.MSELoss(reduction='mean')
     train_losses = []
     val_losses = []
+    window = selection_window(resume_state)
     best_val_loss = float('inf')
     best_epoch = 0
     best_model_state = None
@@ -156,8 +158,10 @@ def train_diffusion_model(
         metric = "conditional validation MSE" if cfg_enabled else "validation MSE"
         print(f"Epoch {epoch + 1}: training MSE = {train_losses[-1]:.6f}, "
               f"{metric} = {avg_val_loss:.6f}")
-        if avg_val_loss < best_val_loss:
-            best_val_loss = avg_val_loss
+        score = validation_mean(val_losses, epoch + 1, window)
+        # Until the first full window, keep the latest weights provisionally.
+        if epoch + 1 <= window or score < best_val_loss:
+            best_val_loss = score
             best_epoch = epoch + 1
             best_model_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
             atomic_save(best_model_state, checkpoint_path)
@@ -165,6 +169,7 @@ def train_diffusion_model(
         if (epoch + 1) % checkpoint_every == 0 or epoch + 1 == n_epochs:
             atomic_save({
                 "format_version": 1,
+                "selection_window": window,
                 "completed_epoch": epoch + 1, "planned_epochs": n_epochs,
                 "model_state": model.state_dict(), "optimizer_state": optimizer.state_dict(),
                 "train_losses": train_losses, "val_losses": val_losses,

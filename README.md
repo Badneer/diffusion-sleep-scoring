@@ -96,6 +96,13 @@ weights, data/split fingerprints, SDE/run settings, and Torch/DataLoader random
 states. The separate `model_<run>.pt` remains the best-validation model used for
 sampling. The initial config is written before training, then updated on completion.
 
+New runs select the last epoch of the 20-epoch window with the lowest mean
+validation MSE. Ties keep the earlier window. Runs shorter than 20 epochs use
+the latest weights until a full window is available. The config records the
+selection score in `best_validation_mean` and the selected epoch's raw MSE in
+`best_validation_loss`. Older checkpoints without `selection_window` retain
+their original minimum raw MSE criterion on resume.
+
 Resume in the same run folder:
 
 ```bash
