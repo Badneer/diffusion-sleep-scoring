@@ -76,7 +76,8 @@ def main():
     save_run_results(run, config, losses, val_losses, training_total_seconds)
 
     plot_losses(losses, val_losses, output_dir / "training_loss.png",
-                selection_window=config["training"]["selection_window"])
+                selection_window=config["training"]["selection_window"],
+                selection_start_epoch=config["training"]["selection_start_epoch"])
 
     generated_dir = output_dir / "generated"
     generated_dir.mkdir(exist_ok=True)

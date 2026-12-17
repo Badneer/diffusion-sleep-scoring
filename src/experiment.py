@@ -11,7 +11,7 @@ import torch
 from torch.utils.data import DataLoader, TensorDataset, random_split
 
 from .checkpoint import (load_training_checkpoint, sde_settings, data_signature,
-                         same_signature, selection_window, best_validation)
+                         same_signature, selection_window, selection_start_epoch, best_validation)
 from .synthetic_data import ManifoldDataset, make_experiment_data
 from .data import create_dataloaders
 from .model import FullConnectedScoreModel
@@ -337,6 +337,7 @@ def write_run_config(run, dataset_metadata, model, optimizer, sde, train_loader,
             "completed_epochs": resume_state["completed_epoch"] if resume_state else 0,
             "status": "running",
             "selection_window": selection_window(resume_state),
+            "selection_start_epoch": selection_start_epoch(resume_state),
             "checkpoint_every": 1 if args.experiment == 7 else 1000,
             "rolling_checkpoint": rolling_checkpoint_path.name,
             "loss_evaluation": {
@@ -360,7 +361,8 @@ def write_run_config(run, dataset_metadata, model, optimizer, sde, train_loader,
 def save_run_results(run, config, losses, val_losses, training_total_seconds):
     args, output_dir, run_name = run.args, run.output_dir, run.output_dir.name
     window = config["training"]["selection_window"]
-    best_epoch, score = best_validation(val_losses, window)
+    best_epoch, score = best_validation(
+        val_losses, window, config["training"].get("selection_start_epoch", 1))
     best_val_loss = val_losses[best_epoch - 1]
     print(f"Selected epoch {best_epoch}: {min(window, best_epoch)}-epoch mean validation "
           f"MSE = {score:.6f}, raw MSE = {best_val_loss:.6f}")

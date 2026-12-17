@@ -10,8 +10,16 @@ VALIDATION_WINDOW = 20
 
 
 def selection_window(resume_state):
-    # Older checkpoints retained only the raw minimum and latest weights.
-    return VALIDATION_WINDOW if resume_state is None else resume_state.get("selection_window", 1)
+    return VALIDATION_WINDOW
+
+
+def selection_start_epoch(resume_state):
+    """Earliest candidate whose weights are available after a criterion change."""
+    if resume_state is None:
+        return 1
+    if resume_state.get("selection_window", 1) != VALIDATION_WINDOW:
+        return resume_state["completed_epoch"]
+    return resume_state.get("selection_start_epoch", 1)
 
 
 def validation_mean(losses, epoch, window):
@@ -20,9 +28,9 @@ def validation_mean(losses, epoch, window):
     return fsum(losses[epoch - width:epoch]) / width
 
 
-def best_validation(losses, window):
+def best_validation(losses, window, start_epoch=1):
     """Select the earliest minimum over full windows, or the latest short-run epoch."""
-    first = min(window, len(losses))
+    first = max(start_epoch, min(window, len(losses)))
     score, epoch = min((validation_mean(losses, end, window), end)
                        for end in range(first, len(losses) + 1))
     return epoch, score
@@ -52,9 +60,11 @@ def load_training_checkpoint(path):
     epoch = state["completed_epoch"]
     if (not isinstance(epoch, int) or epoch < 1 or state["planned_epochs"] < epoch
             or len(state["train_losses"]) != epoch or len(state["val_losses"]) != epoch
-            or selection_window(state) < 1
+            or state.get("selection_window", 1) < 1
+            or not 1 <= state.get("selection_start_epoch", 1) <= epoch
             or (state["best_epoch"], state["best_val_loss"]) != best_validation(
-                state["val_losses"], selection_window(state))):
+                state["val_losses"], state.get("selection_window", 1),
+                state.get("selection_start_epoch", 1))):
         raise ValueError("Checkpoint contains inconsistent epoch or loss history")
     return state
 

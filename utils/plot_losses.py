@@ -30,7 +30,8 @@ def main():
     config = json.loads(config_path.read_text()) if config_path.exists() else {}
     selection_window = config.get("training", {}).get("selection_window", 1)
     plot_losses(train_losses, val_losses, output_path, window=args.window,
-                selection_window=selection_window)
+                selection_window=selection_window,
+                selection_start_epoch=config.get("training", {}).get("selection_start_epoch", 1))
     print(f"Saved {output_path}")
 
 

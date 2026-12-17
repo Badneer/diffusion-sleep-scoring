@@ -68,7 +68,7 @@ def plot_waveform_samples(
 
 
 def plot_losses(train_losses, val_losses, output_path, window=None,
-                selection_window=VALIDATION_WINDOW):
+                selection_window=VALIDATION_WINDOW, selection_start_epoch=1):
     """Show raw epoch losses and their trailing means, with a late-training zoom."""
     train_losses = np.asarray(train_losses, dtype=float)
     val_losses = np.asarray(val_losses, dtype=float)
@@ -81,7 +81,7 @@ def plot_losses(train_losses, val_losses, output_path, window=None,
         raise ValueError("The smoothing window must be positive")
     window = min(window, len(train_losses))
     epochs = np.arange(1, len(train_losses) + 1)
-    best_epoch, score = best_validation(val_losses, selection_window)
+    best_epoch, score = best_validation(val_losses, selection_window, selection_start_epoch)
     metric = f"{min(selection_window, best_epoch)}-epoch mean validation MSE"
     zoom_start = len(train_losses) // 10
     fig, axes = plt.subplots(1, 2, figsize=(14, 5))

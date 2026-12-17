@@ -100,8 +100,11 @@ New runs select the last epoch of the 20-epoch window with the lowest mean
 validation MSE. Ties keep the earlier window. Runs shorter than 20 epochs use
 the latest weights until a full window is available. The config records the
 selection score in `best_validation_mean` and the selected epoch's raw MSE in
-`best_validation_loss`. Older checkpoints without `selection_window` retain
-their original minimum raw MSE criterion on resume.
+`best_validation_loss`. Resuming an older checkpoint automatically switches
+to the 20-epoch mean using the saved loss history. Selection starts at the
+checkpoint's completed epoch, whose weights are available, and continues over
+subsequent epochs. Earlier model weights cannot be recovered from loss history.
+The checkpoint and config record this boundary in `selection_start_epoch`.
 
 Resume in the same run folder:
 

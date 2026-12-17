@@ -6,7 +6,7 @@ from torch.nn import functional as F
 from torch.utils.data import DataLoader
 from .sde import ItoSDE
 from .checkpoint import (atomic_save, data_signature, same_signature, sde_settings,
-                         selection_window, validation_mean,
+                         selection_window, selection_start_epoch, validation_mean,
                          loader_states, restore_loader_states, rng_state, restore_rng_state)
 
 def _evaluate_loss(model, sde, dataloader, loss_function, device, train_score, cfg_enabled=False):
@@ -76,6 +76,7 @@ def train_diffusion_model(
     train_losses = []
     val_losses = []
     window = selection_window(resume_state)
+    selection_start = selection_start_epoch(resume_state)
     best_val_loss = float('inf')
     best_epoch = 0
     best_model_state = None
@@ -100,6 +101,13 @@ def train_diffusion_model(
         best_val_loss = resume_state["best_val_loss"]
         best_epoch = resume_state["best_epoch"]
         best_model_state = resume_state["best_model_state"]
+        if resume_state.get("selection_window", 1) != window:
+            best_epoch = start_epoch
+            best_val_loss = validation_mean(val_losses, start_epoch, window)
+            best_model_state = {key: value.detach().cpu().clone()
+                                for key, value in model.state_dict().items()}
+            print(f"Switching checkpoint selection to a {window}-epoch validation mean "
+                  f"from epoch {start_epoch}")
         previous_seconds = resume_state["training_seconds"]
         restore_loader_states(resume_state["loader_states"], loaders)
         # A best-model file may have advanced past the rolling checkpoint before
@@ -170,6 +178,7 @@ def train_diffusion_model(
             atomic_save({
                 "format_version": 1,
                 "selection_window": window,
+                "selection_start_epoch": selection_start,
                 "completed_epoch": epoch + 1, "planned_epochs": n_epochs,
                 "model_state": model.state_dict(), "optimizer_state": optimizer.state_dict(),
                 "train_losses": train_losses, "val_losses": val_losses,
